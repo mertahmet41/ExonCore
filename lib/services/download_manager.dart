@@ -26,10 +26,12 @@ class DownloadManager extends ChangeNotifier {
   final StoragePaths _paths;
   final http.Client _http;
   final int maxConcurrent;
-  final void Function(DownloadTask task)? onTaskCompleted;
+  final void Function(DownloadTask task, String resolvedFilePath)? onTaskCompleted;
 
   final List<DownloadTask> _queue = <DownloadTask>[];
   final Map<String, _ActiveTransfer> _active = <String, _ActiveTransfer>{};
+  final Map<String, List<Completer<String?>>> _waiters =
+      <String, List<Completer<String?>>>{};
 
   List<DownloadTask> get queue => List<DownloadTask>.unmodifiable(_queue);
 
@@ -45,11 +47,17 @@ class DownloadManager extends ChangeNotifier {
       throw StateError('Bu oyun icin indirme baglantisi tanimli degil.');
     }
     final DownloadTask? existing = taskById(game.id);
-    if (existing != null) return existing;
+    if (existing != null && existing.status != DownloadStatus.failed) {
+      return existing;
+    }
+    _queue.removeWhere((DownloadTask t) => t.id == game.id);
 
     final Directory romDir = _paths.romsDirFor(game.platform);
     await romDir.create(recursive: true);
-    final String target = p.join(romDir.path, game.fileName);
+    final String safeName = game.fileName.isNotEmpty
+        ? p.basename(game.fileName)
+        : '${game.id}.rom';
+    final String target = p.join(romDir.path, safeName);
 
     final DownloadTask task = DownloadTask(
       id: game.id,
@@ -59,7 +67,7 @@ class DownloadManager extends ChangeNotifier {
       url: game.downloadUrl!,
       targetPath: target,
       expectedSha256: game.expectedSha256,
-      extractZip: game.fileName.toLowerCase().endsWith('.zip') &&
+      extractZip: safeName.toLowerCase().endsWith('.zip') &&
           game.platform != ExonPlatform.arcade,
       totalBytes: game.sizeBytes,
     );
@@ -76,7 +84,10 @@ class DownloadManager extends ChangeNotifier {
   }) async {
     final String id = 'core_${platform.name}';
     final DownloadTask? existing = taskById(id);
-    if (existing != null) return existing;
+    if (existing != null && existing.status != DownloadStatus.failed) {
+      return existing;
+    }
+    _queue.removeWhere((DownloadTask t) => t.id == id);
 
     final PlatformSpec spec = PlatformCatalog.byPlatform(platform);
     final File targetFile = _paths.coreLibraryFile(platform);
@@ -98,6 +109,28 @@ class DownloadManager extends ChangeNotifier {
     return task;
   }
 
+  /// Belirli bir indirme gorevinin tamamlanmasini bekler ve son dosya yolunu dondurur.
+  Future<String?> waitForCompletion(String id) {
+    final DownloadTask? existing = taskById(id);
+    if (existing != null && existing.status == DownloadStatus.completed) {
+      return Future<String?>.value(existing.targetPath);
+    }
+    if (existing != null && existing.status == DownloadStatus.failed) {
+      return Future<String?>.value(null);
+    }
+    final Completer<String?> c = Completer<String?>();
+    _waiters.putIfAbsent(id, () => <Completer<String?>>[]).add(c);
+    return c.future;
+  }
+
+  void _completeWaiters(String id, String? path) {
+    final List<Completer<String?>>? list = _waiters.remove(id);
+    if (list == null) return;
+    for (final Completer<String?> c in list) {
+      if (!c.isCompleted) c.complete(path);
+    }
+  }
+
   Future<void> pause(String id) async {
     final _ActiveTransfer? tr = _active.remove(id);
     if (tr != null) {
@@ -106,18 +139,24 @@ class DownloadManager extends ChangeNotifier {
       await tr.sink?.flush();
       await tr.sink?.close();
     }
-    _updateTask(id, (DownloadTask t) => t.copyWith(
-      status: DownloadStatus.paused,
-      bytesPerSecond: 0,
-    ));
+    _updateTask(
+      id,
+      (DownloadTask t) => t.copyWith(
+        status: DownloadStatus.paused,
+        bytesPerSecond: 0,
+      ),
+    );
     _pump();
   }
 
   void resume(String id) {
-    _updateTask(id, (DownloadTask t) => t.copyWith(
-      status: DownloadStatus.queued,
-      clearError: true,
-    ));
+    _updateTask(
+      id,
+      (DownloadTask t) => t.copyWith(
+        status: DownloadStatus.queued,
+        clearError: true,
+      ),
+    );
     _pump();
   }
 
@@ -128,6 +167,7 @@ class DownloadManager extends ChangeNotifier {
       await part.delete();
     }
     _queue.removeWhere((DownloadTask t) => t.id == id);
+    _completeWaiters(id, null);
     notifyListeners();
     _pump();
   }
@@ -146,7 +186,8 @@ class DownloadManager extends ChangeNotifier {
     }
   }
 
-  File _partFile(String id) => File(p.join(_paths.tempDownloadsRoot.path, '$id.part'));
+  File _partFile(String id) =>
+      File(p.join(_paths.tempDownloadsRoot.path, '$id.part'));
 
   Future<void> _runTransfer(DownloadTask initial) async {
     final _ActiveTransfer transfer = _ActiveTransfer();
@@ -158,29 +199,34 @@ class DownloadManager extends ChangeNotifier {
       int existingBytes = await part.exists() ? await part.length() : 0;
 
       final http.Request req = http.Request('GET', Uri.parse(initial.url));
+      req.headers[HttpHeaders.userAgentHeader] =
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ExonCore/0.1.2';
       if (existingBytes > 0) {
         req.headers[HttpHeaders.rangeHeader] = 'bytes=$existingBytes-';
       }
 
-      _updateTask(initial.id, (DownloadTask t) => t.copyWith(
-        status: DownloadStatus.downloading,
-        receivedBytes: existingBytes,
-        clearError: true,
-      ));
+      _updateTask(
+        initial.id,
+        (DownloadTask t) => t.copyWith(
+          status: DownloadStatus.downloading,
+          receivedBytes: existingBytes,
+          clearError: true,
+        ),
+      );
 
       final http.StreamedResponse resp =
-          await _http.send(req).timeout(const Duration(seconds: 25));
+          await _http.send(req).timeout(const Duration(seconds: 30));
 
       if (resp.statusCode != 200 && resp.statusCode != 206) {
         throw HttpException('Sunucu hatasi: HTTP ${resp.statusCode}');
       }
 
-      // Sunucu Range desteklemiyorsa (200 donduyse) sifirdan yaz
       final bool isResume = resp.statusCode == 206 && existingBytes > 0;
       if (!isResume) existingBytes = 0;
 
       final int contentLen = resp.contentLength ?? 0;
-      final int totalBytes = contentLen > 0 ? existingBytes + contentLen : initial.totalBytes;
+      final int totalBytes =
+          contentLen > 0 ? existingBytes + contentLen : initial.totalBytes;
 
       final IOSink sink = part.openWrite(
         mode: isResume ? FileMode.append : FileMode.write,
@@ -205,11 +251,14 @@ class DownloadManager extends ChangeNotifier {
             final double bps = windowBytes / (elapsedMs / 1000.0);
             windowBytes = 0;
             lastSample = now;
-            _updateTask(initial.id, (DownloadTask t) => t.copyWith(
-              totalBytes: totalBytes,
-              receivedBytes: received,
-              bytesPerSecond: bps,
-            ));
+            _updateTask(
+              initial.id,
+              (DownloadTask t) => t.copyWith(
+                totalBytes: totalBytes,
+                receivedBytes: received,
+                bytesPerSecond: bps,
+              ),
+            );
           }
         },
         onError: (Object err) {
@@ -228,67 +277,118 @@ class DownloadManager extends ChangeNotifier {
       await sink.close();
       transfer.sink = null;
 
-      // Boyut ve opsiyonel SHA-256 dogrulamasi
-      _updateTask(initial.id, (DownloadTask t) => t.copyWith(
-        status: DownloadStatus.verifying,
-        receivedBytes: received,
-        bytesPerSecond: 0,
-      ));
+      _updateTask(
+        initial.id,
+        (DownloadTask t) => t.copyWith(
+          status: DownloadStatus.verifying,
+          receivedBytes: received,
+          bytesPerSecond: 0,
+        ),
+      );
 
       if (initial.expectedSha256 != null && initial.expectedSha256!.isNotEmpty) {
         final Digest digest = await sha256.bind(part.openRead()).first;
         if (digest.toString().toLowerCase() !=
             initial.expectedSha256!.toLowerCase()) {
           await part.delete();
-          throw const FormatException('Dosya dogrulamasi (SHA-256) basarisiz oldu.');
+          throw const FormatException('Dosya dogrulamasi (SHA-256) basarisiz.');
         }
       }
 
-      // Hedef dizine yerlestirme / ZIP cikarma
       final File target = File(initial.targetPath);
       await target.parent.create(recursive: true);
+      String resolvedPath = target.path;
 
       if (initial.extractZip) {
-        _updateTask(initial.id, (DownloadTask t) => t.copyWith(
-          status: DownloadStatus.extracting,
-        ));
-        await extractFileToDisk(part.path, target.parent.path);
+        _updateTask(
+          initial.id,
+          (DownloadTask t) => t.copyWith(status: DownloadStatus.extracting),
+        );
+        resolvedPath = await _extractAndResolve(
+          zipFile: part,
+          destDir: target.parent,
+          expectedTarget: target,
+          type: initial.type,
+        );
         await part.delete();
       } else {
         if (await target.exists()) await target.delete();
         await part.rename(target.path);
       }
 
-      _updateTask(initial.id, (DownloadTask t) => t.copyWith(
-        status: DownloadStatus.completed,
-        totalBytes: totalBytes > 0 ? totalBytes : received,
-        receivedBytes: totalBytes > 0 ? totalBytes : received,
-        bytesPerSecond: 0,
-      ));
+      _updateTask(
+        initial.id,
+        (DownloadTask t) => t.copyWith(
+          status: DownloadStatus.completed,
+          totalBytes: totalBytes > 0 ? totalBytes : received,
+          receivedBytes: totalBytes > 0 ? totalBytes : received,
+          bytesPerSecond: 0,
+        ),
+      );
 
       final DownloadTask? finished = taskById(initial.id);
       if (finished != null) {
-        onTaskCompleted?.call(finished);
+        onTaskCompleted?.call(finished, resolvedPath);
       }
+      _completeWaiters(initial.id, resolvedPath);
     } on SocketException {
-      // Baglanti koptu: .part dosyasi korunur, ag gelince HTTP Range ile devam eder
-      _updateTask(initial.id, (DownloadTask t) => t.copyWith(
-        status: DownloadStatus.waitingNetwork,
-        bytesPerSecond: 0,
-        errorMessage: 'Ag baglantisi kesildi. Baglanti geldiginde kaldigi yerden devam edecek.',
-      ));
+      _updateTask(
+        initial.id,
+        (DownloadTask t) => t.copyWith(
+          status: DownloadStatus.waitingNetwork,
+          bytesPerSecond: 0,
+          errorMessage:
+              'Ag baglantisi kesildi. Baglanti geldiginde kaldigi yerden devam edecek.',
+        ),
+      );
+      _completeWaiters(initial.id, null);
     } catch (e) {
       if (!transfer.cancelled) {
-        _updateTask(initial.id, (DownloadTask t) => t.copyWith(
-          status: DownloadStatus.failed,
-          bytesPerSecond: 0,
-          errorMessage: e.toString(),
-        ));
+        _updateTask(
+          initial.id,
+          (DownloadTask t) => t.copyWith(
+            status: DownloadStatus.failed,
+            bytesPerSecond: 0,
+            errorMessage: e.toString(),
+          ),
+        );
+        _completeWaiters(initial.id, null);
       }
     } finally {
       _active.remove(initial.id);
       _pump();
     }
+  }
+
+  Future<String> _extractAndResolve({
+    required File zipFile,
+    required Directory destDir,
+    required File expectedTarget,
+    required DownloadItemType type,
+  }) async {
+    final InputFileStream inputStream = InputFileStream(zipFile.path);
+    final Archive archive = ZipDecoder().decodeBuffer(inputStream);
+    String? firstExtracted;
+
+    for (final ArchiveFile file in archive) {
+      if (!file.isFile) continue;
+      final String baseName = p.basename(file.name);
+      if (baseName.isEmpty) continue;
+
+      final String outPath = (type == DownloadItemType.core &&
+              (baseName.endsWith('.dll') || baseName.endsWith('.so')))
+          ? expectedTarget.path
+          : p.join(destDir.path, baseName);
+
+      final File outFile = File(outPath);
+      await outFile.parent.create(recursive: true);
+      final OutputFileStream outStream = OutputFileStream(outPath);
+      file.writeContent(outStream);
+      await outStream.close();
+      firstExtracted ??= outPath;
+    }
+    await inputStream.close();
+    return firstExtracted ?? expectedTarget.path;
   }
 
   void _updateTask(String id, DownloadTask Function(DownloadTask) transform) {

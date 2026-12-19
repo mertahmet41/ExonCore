@@ -1,10 +1,13 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:path/path.dart' as p;
 
 import '../models/game.dart';
 import '../models/platform_core.dart';
+import 'storage_paths.dart';
 
 enum StoreSortBy {
   popularity,
@@ -63,7 +66,7 @@ class CatalogSource {
     required this.id,
     required this.name,
     required this.url,
-    required this.isArchiveOrg,
+    required this.kind,
     this.gameCount = 0,
     this.lastSyncedAt,
     this.lastError,
@@ -72,35 +75,317 @@ class CatalogSource {
   final String id;
   final String name;
   final String url;
-  final bool isArchiveOrg;
+
+  /// 'archive.org' | 'json' | 'html'
+  final String kind;
   final int gameCount;
   final DateTime? lastSyncedAt;
   final String? lastError;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'id': id,
+        'name': name,
+        'url': url,
+        'kind': kind,
+        'gameCount': gameCount,
+        'lastSyncedAt': lastSyncedAt?.toIso8601String(),
+        'lastError': lastError,
+      };
+
+  factory CatalogSource.fromJson(Map<String, dynamic> json) {
+    return CatalogSource(
+      id: json['id'] as String,
+      name: json['name'] as String? ?? 'Kaynak',
+      url: json['url'] as String,
+      kind: json['kind'] as String? ?? 'html',
+      gameCount: (json['gameCount'] as num?)?.toInt() ?? 0,
+      lastSyncedAt: json['lastSyncedAt'] != null
+          ? DateTime.tryParse(json['lastSyncedAt'] as String)
+          : null,
+      lastError: json['lastError'] as String?,
+    );
+  }
 }
 
-/// Magaza anlik arama, filtreleme, No-Intro ad temizleme ve
-/// Archive.org / JSON katalog URL tarayici servisi.
-class StoreCatalogService extends ChangeNotifier {
-  StoreCatalogService({http.Client? httpClient})
-      : _http = httpClient ?? http.Client();
+class ScanLogEntry {
+  const ScanLogEntry({
+    required this.timestamp,
+    required this.message,
+    this.level = 'info',
+  });
 
+  final String timestamp;
+  final String message;
+
+  /// 'info' | 'ok' | 'warn' | 'err' | 'acc'
+  final String level;
+}
+
+/// Gercek ROM kaynak tarayici ve kalici Magaza/Kutuphane katalog servisi.
+/// Desteklenen kaynaklar:
+/// 1) Archive.org koleksiyon/indirme URL'leri (`archive.org/details/...` veya `/download/...`)
+/// 2) Uyumlu JSON katalog URL'leri (`{"games": [...]}`)
+/// 3) Herhangi bir ROM indirme sitesi / HTML dizin listesi (`<a href="...nes|.sfc|.gba|.zip|...">`)
+class StoreCatalogService extends ChangeNotifier {
+  StoreCatalogService({
+    StoragePaths? paths,
+    http.Client? httpClient,
+  })  : _paths = paths,
+        _http = httpClient ?? http.Client();
+
+  final StoragePaths? _paths;
   final http.Client _http;
   final List<GameEntry> _games = <GameEntry>[];
   final List<CatalogSource> _sources = <CatalogSource>[];
+  final List<ScanLogEntry> _scanLogs = <ScanLogEntry>[];
   StoreQuery _query = const StoreQuery();
+  bool _isScanning = false;
+
+  static const Map<String, String> _headers = <String, String>{
+    'User-Agent':
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ExonCore/0.1.2 (ConsoleShell)',
+    'Accept': '*/*',
+  };
 
   List<GameEntry> get allGames => List<GameEntry>.unmodifiable(_games);
   List<CatalogSource> get sources => List<CatalogSource>.unmodifiable(_sources);
+  List<ScanLogEntry> get scanLogs => List<ScanLogEntry>.unmodifiable(_scanLogs);
   StoreQuery get query => _query;
+  bool get isScanning => _isScanning;
+
+  File? get _sourcesFile =>
+      _paths == null ? null : File(p.join(_paths.rootDir.path, 'sources.json'));
+  File? get _catalogFile =>
+      _paths == null ? null : File(p.join(_paths.rootDir.path, 'catalog.json'));
 
   /// No-Intro / GoodTools / Redump etiketlerini temizler.
-  /// Orn: "Pixel Knight Saga (USA) (Rev 1) [!].nes" -> "Pixel Knight Saga"
   static String cleanRomTitle(String rawFilename) {
-    String base = rawFilename.replaceFirst(RegExp(r'\.[a-zA-Z0-9]{1,4}$'), '');
+    String decoded = rawFilename;
+    try {
+      decoded = Uri.decodeComponent(rawFilename);
+    } catch (_) {
+      decoded = rawFilename;
+    }
+    final int slash = decoded.lastIndexOf('/');
+    if (slash >= 0) decoded = decoded.substring(slash + 1);
+    String base = decoded.replaceFirst(RegExp(r'\.[a-zA-Z0-9]{1,4}$'), '');
     base = base.replaceAll(RegExp(r'\s*\([^)]*\)'), '');
     base = base.replaceAll(RegExp(r'\s*\[[^\]]*\]'), '');
     base = base.replaceAll('_', ' ').replaceAll(RegExp(r'\s{2,}'), ' ');
     return base.trim();
+  }
+
+  /// Dosya uzantisindan veya URL/sayfa baglamindan platformu tespit eder.
+  static ExonPlatform? detectPlatformSmart(String filename, {String contextUrl = ''}) {
+    final String lower = filename.toLowerCase();
+    final PlatformSpec? byExt = PlatformCatalog.detectFromFilename(lower);
+    if (byExt != null && byExt.platform != ExonPlatform.arcade) {
+      return byExt.platform;
+    }
+
+    // .zip / .7z veya genel arsiv ise URL/klasor ipuclarina bak
+    final bool isArchiveFile = lower.endsWith('.zip') || lower.endsWith('.7z');
+    if (isArchiveFile || byExt != null) {
+      final String ctx = '${contextUrl.toLowerCase()} $lower';
+      if (ctx.contains('atari') || ctx.contains('2600') || ctx.contains('7800')) {
+        return ExonPlatform.atari;
+      }
+      if (ctx.contains('snes') ||
+          ctx.contains('super nintendo') ||
+          ctx.contains('super_nintendo') ||
+          ctx.contains('super%20nintendo') ||
+          ctx.contains('super famicom')) {
+        return ExonPlatform.snes;
+      }
+      if (ctx.contains('gba') ||
+          ctx.contains('game boy') ||
+          ctx.contains('game_boy') ||
+          ctx.contains('game%20boy') ||
+          ctx.contains('gameboy')) {
+        return ExonPlatform.gba;
+      }
+      if (ctx.contains('genesis') ||
+          ctx.contains('mega drive') ||
+          ctx.contains('megadrive') ||
+          ctx.contains('mega%20drive') ||
+          ctx.contains('sega')) {
+        return ExonPlatform.genesis;
+      }
+      if (ctx.contains('psp') || ctx.contains('playstation portable')) {
+        return ExonPlatform.psp;
+      }
+      if (ctx.contains('ps1') ||
+          ctx.contains('psx') ||
+          ctx.contains('playstation')) {
+        return ExonPlatform.ps1;
+      }
+      if (ctx.contains('nes') ||
+          ctx.contains('famicom') ||
+          ctx.contains('nintendo entertainment')) {
+        return ExonPlatform.nes;
+      }
+      if (isArchiveFile) {
+        return ExonPlatform.arcade;
+      }
+    }
+    return null;
+  }
+
+  /// Diskteki kayitli kaynaklari, katalog oyunlarini ve yerel /roms/{platform}/ dosyalarini yukler.
+  Future<void> loadPersisted() async {
+    _sources.clear();
+    _games.clear();
+
+    final File? sf = _sourcesFile;
+    if (sf != null && await sf.exists()) {
+      try {
+        final List<dynamic> list =
+            jsonDecode(await sf.readAsString()) as List<dynamic>;
+        for (final dynamic item in list) {
+          _sources.add(CatalogSource.fromJson(item as Map<String, dynamic>));
+        }
+      } catch (_) {}
+    }
+
+    final File? cf = _catalogFile;
+    if (cf != null && await cf.exists()) {
+      try {
+        final List<dynamic> list =
+            jsonDecode(await cf.readAsString()) as List<dynamic>;
+        for (final dynamic item in list) {
+          final Map<String, dynamic> m = item as Map<String, dynamic>;
+          final ExonPlatform plat = ExonPlatform.values.firstWhere(
+            (ExonPlatform e) => e.name == m['platform'],
+            orElse: () => ExonPlatform.nes,
+          );
+          _games.add(
+            GameEntry(
+              id: m['id'] as String,
+              title: m['title'] as String,
+              platform: plat,
+              genre: m['genre'] as String? ?? 'Klasik',
+              year: (m['year'] as num?)?.toInt() ?? 1990,
+              sizeBytes: (m['sizeBytes'] as num?)?.toInt() ?? 0,
+              fileName: m['fileName'] as String? ?? '',
+              originalDescription: m['originalDescription'] as String? ?? '',
+              developer: m['developer'] as String? ?? 'Bilinmiyor',
+              tags: ((m['tags'] as List<dynamic>?) ?? <dynamic>[])
+                  .map((dynamic e) => e.toString())
+                  .toList(),
+              popularity: (m['popularity'] as num?)?.toInt() ?? 70,
+              downloadUrl: m['downloadUrl'] as String?,
+              expectedSha256: m['expectedSha256'] as String?,
+              coverUrl: m['coverUrl'] as String?,
+              heroUrl: m['heroUrl'] as String?,
+              previewVideoUrl: m['previewVideoUrl'] as String?,
+              localRomPath: m['localRomPath'] as String?,
+              isInstalled: (m['isInstalled'] as bool?) ?? false,
+              media: m['media'] is Map<String, dynamic>
+                  ? GameMediaCache.fromJson(m['media'] as Map<String, dynamic>)
+                  : const GameMediaCache(),
+            ),
+          );
+        }
+      } catch (_) {}
+    }
+
+    await scanLocalRoms();
+    notifyListeners();
+  }
+
+  /// Yerel `/roms/{platform}/` dizinlerindeki kurulu ROM dosyalarini otomatik tarar.
+  Future<void> scanLocalRoms() async {
+    if (_paths == null) return;
+    for (final PlatformSpec spec in PlatformCatalog.all) {
+      final Directory dir = _paths.romsDirFor(spec.platform);
+      if (!await dir.exists()) continue;
+      await for (final FileSystemEntity ent in dir.list()) {
+        if (ent is! File) continue;
+        final String name = p.basename(ent.path);
+        if (name.startsWith('.')) continue;
+        final String title = cleanRomTitle(name);
+        if (title.isEmpty) continue;
+        final int idx = _games.indexWhere(
+          (GameEntry g) =>
+              g.platform == spec.platform &&
+              (g.localRomPath == ent.path ||
+                  g.title.toLowerCase() == title.toLowerCase()),
+        );
+        if (idx >= 0) {
+          _games[idx] = _games[idx].copyWith(
+            isInstalled: true,
+            localRomPath: ent.path,
+          );
+        } else {
+          final int size = await ent.length();
+          _games.add(
+            GameEntry(
+              id: '${spec.dirName}_${title.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '_')}',
+              title: title,
+              platform: spec.platform,
+              genre: 'Klasik',
+              year: 1990,
+              sizeBytes: size,
+              fileName: name,
+              originalDescription: 'Yerel /roms/${spec.dirName}/ dizininden algilandi.',
+              tags: <String>[spec.shortLabel, 'Yerel'],
+              popularity: 80,
+              localRomPath: ent.path,
+              isInstalled: true,
+            ),
+          );
+        }
+      }
+    }
+  }
+
+  Future<void> _persist() async {
+    if (_paths == null) return;
+    await _paths.ensureBaseDirectories();
+    final File? sf = _sourcesFile;
+    if (sf != null) {
+      await sf.writeAsString(
+        const JsonEncoder.withIndent('  ')
+            .convert(_sources.map((CatalogSource s) => s.toJson()).toList()),
+        flush: true,
+      );
+    }
+    final File? cf = _catalogFile;
+    if (cf != null) {
+      final List<Map<String, dynamic>> encoded = _games.map((GameEntry g) {
+        return <String, dynamic>{
+          'id': g.id,
+          'title': g.title,
+          'platform': g.platform.name,
+          'genre': g.genre,
+          'year': g.year,
+          'sizeBytes': g.sizeBytes,
+          'fileName': g.fileName,
+          'originalDescription': g.originalDescription,
+          'developer': g.developer,
+          'tags': g.tags,
+          'popularity': g.popularity,
+          'downloadUrl': g.downloadUrl,
+          'expectedSha256': g.expectedSha256,
+          'coverUrl': g.coverUrl,
+          'heroUrl': g.heroUrl,
+          'previewVideoUrl': g.previewVideoUrl,
+          'localRomPath': g.localRomPath,
+          'isInstalled': g.isInstalled,
+          'media': g.media.toJson(),
+        };
+      }).toList();
+      await cf.writeAsString(jsonEncode(encoded), flush: true);
+    }
+  }
+
+  void _log(String msg, [String level = 'info']) {
+    final DateTime d = DateTime.now();
+    final String ts =
+        '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}:${d.second.toString().padLeft(2, '0')}';
+    _scanLogs.add(ScanLogEntry(timestamp: ts, message: msg, level: level));
+    if (_scanLogs.length > 120) _scanLogs.removeAt(0);
+    notifyListeners();
   }
 
   void seedBuiltInShowcase(List<GameEntry> entries) {
@@ -122,15 +407,21 @@ class StoreCatalogService extends ChangeNotifier {
     notifyListeners();
   }
 
-  void updateGameEntry(GameEntry updated) {
+  Future<void> updateGameEntry(GameEntry updated) async {
     final int idx = _games.indexWhere((GameEntry g) => g.id == updated.id);
     if (idx >= 0) {
       _games[idx] = updated;
+      await _persist();
       notifyListeners();
     }
   }
 
-  /// Anlik arama (isim, platform adi/kisaltmasi, tur, etiket) + filtre + siralama.
+  Future<void> removeSource(String sourceId) async {
+    _sources.removeWhere((CatalogSource s) => s.id == sourceId);
+    await _persist();
+    notifyListeners();
+  }
+
   List<GameEntry> filteredGames([StoreQuery? override]) {
     final StoreQuery q = override ?? _query;
     final String needle = q.searchText.trim().toLowerCase();
@@ -151,10 +442,11 @@ class StoreCatalogService extends ChangeNotifier {
         final bool matchPlatform = spec.name.toLowerCase().contains(needle) ||
             spec.shortLabel.toLowerCase().contains(needle);
         final bool matchGenre = g.genre.toLowerCase().contains(needle);
+        final bool matchFile = g.fileName.toLowerCase().contains(needle);
         final bool matchTag = g.tags.any(
           (String t) => t.toLowerCase().contains(needle),
         );
-        if (!matchTitle && !matchPlatform && !matchGenre && !matchTag) {
+        if (!matchTitle && !matchPlatform && !matchGenre && !matchFile && !matchTag) {
           return false;
         }
       }
@@ -172,111 +464,285 @@ class StoreCatalogService extends ChangeNotifier {
     return out;
   }
 
-  /// Archive.org koleksiyon URL'sini veya uyumlu JSON katalog URL'sini tarar.
-  Future<int> importFromUrl(String rawUrl) async {
+  /// Archive.org, JSON katalog veya herhangi bir HTML ROM dizin sitesini tarar.
+  Future<int> importFromUrl(String rawUrl, {ExonPlatform? forcedPlatform}) async {
     final Uri? uri = Uri.tryParse(rawUrl.trim());
-    if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) {
-      throw const FormatException('Gecerli bir HTTP/HTTPS katalog URL adresi girin.');
+    if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https') || uri.host.isEmpty) {
+      throw const FormatException('Gecerli bir HTTP/HTTPS kaynak URL adresi girin.');
     }
 
-    final bool isArchive = uri.host.contains('archive.org');
-    final Uri fetchUri = isArchive ? _archiveMetadataUri(uri) : uri;
+    _isScanning = true;
+    _log('Baglaniliyor: ${uri.toString()}', 'acc');
 
-    final http.Response res =
-        await _http.get(fetchUri).timeout(const Duration(seconds: 20));
-    if (res.statusCode < 200 || res.statusCode >= 300) {
-      throw HttpException(
-        'Katalog kaynagina erisilemedi (HTTP ${res.statusCode}).',
-        uri: fetchUri,
-      );
-    }
+    try {
+      final bool isArchiveDetails = uri.host.contains('archive.org') &&
+          (uri.path.contains('/details/') || uri.path.contains('/download/'));
+      final Uri fetchUri = isArchiveDetails ? _archiveMetadataUri(uri) : uri;
 
-    final dynamic decoded = jsonDecode(res.body);
-    int addedCount = 0;
+      final http.Response res = await _http
+          .get(fetchUri, headers: _headers)
+          .timeout(const Duration(seconds: 25));
 
-    if (isArchive && decoded is Map<String, dynamic>) {
-      final String identifier = _archiveIdentifier(uri);
-      final List<dynamic> files = (decoded['files'] as List<dynamic>?) ?? <dynamic>[];
-      for (final dynamic f in files) {
-        if (f is! Map<String, dynamic>) continue;
-        final String name = (f['name'] as String?) ?? '';
-        final PlatformSpec? spec = PlatformCatalog.detectFromFilename(name);
-        if (spec == null) continue;
-        final String title = cleanRomTitle(name);
-        if (title.isEmpty) continue;
-        final String id = '${spec.dirName}_${title.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '_')}';
-        if (_games.any((GameEntry g) => g.id == id)) continue;
-
-        final int size = int.tryParse('${f['size'] ?? 0}') ?? 0;
-        _games.add(
-          GameEntry(
-            id: id,
-            title: title,
-            platform: spec.platform,
-            genre: 'Klasik',
-            year: 1990,
-            sizeBytes: size,
-            fileName: name,
-            originalDescription: 'Archive.org koleksiyonundan otomatik eslestirildi.',
-            downloadUrl: 'https://archive.org/download/$identifier/${Uri.encodeComponent(name)}',
-            tags: <String>[spec.shortLabel, 'Archive.org'],
-          ),
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        _log('HATA: HTTP ${res.statusCode} — Kaynaga erisilemedi.', 'err');
+        throw HttpException(
+          'Katalog kaynagina erisilemedi (HTTP ${res.statusCode}).',
+          uri: fetchUri,
         );
-        addedCount++;
       }
-    } else if (decoded is Map<String, dynamic> && decoded['games'] is List) {
-      for (final dynamic item in decoded['games'] as List<dynamic>) {
-        if (item is! Map<String, dynamic>) continue;
-        final String fileName = (item['fileName'] as String?) ?? '';
-        final PlatformSpec? spec = PlatformCatalog.detectFromFilename(fileName);
-        if (spec == null) continue;
-        final String id = (item['id'] as String?) ??
-            '${spec.dirName}_${cleanRomTitle(fileName).toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '_')}';
-        if (_games.any((GameEntry g) => g.id == id)) continue;
 
-        _games.add(
-          GameEntry(
-            id: id,
-            title: (item['title'] as String?) ?? cleanRomTitle(fileName),
-            platform: spec.platform,
-            genre: (item['genre'] as String?) ?? 'Klasik',
-            year: (item['year'] as num?)?.toInt() ?? 1990,
-            sizeBytes: (item['sizeBytes'] as num?)?.toInt() ?? 0,
-            fileName: fileName,
-            originalDescription: (item['description'] as String?) ?? '',
-            developer: (item['developer'] as String?) ?? 'Bilinmiyor',
-            downloadUrl: item['downloadUrl'] as String?,
-            expectedSha256: item['sha256'] as String?,
-            coverUrl: item['coverUrl'] as String?,
-            heroUrl: item['heroUrl'] as String?,
-            previewVideoUrl: item['previewVideoUrl'] as String?,
-            tags: ((item['tags'] as List<dynamic>?) ?? <dynamic>[])
-                .map((dynamic e) => e.toString())
-                .toList(),
-          ),
-        );
-        addedCount++;
+      _log('HTTP ${res.statusCode} OK (${res.bodyBytes.length} bayt) — Icerik ayriliyor...', 'ok');
+
+      int addedCount = 0;
+      String sourceKind = 'html';
+      final String bodyTrim = res.body.trimLeft();
+
+      if (isArchiveDetails || bodyTrim.startsWith('{') || bodyTrim.startsWith('[')) {
+        final dynamic decoded = jsonDecode(res.body);
+        if (isArchiveDetails && decoded is Map<String, dynamic>) {
+          sourceKind = 'archive.org';
+          addedCount = _parseArchiveJson(decoded, uri, forcedPlatform);
+        } else if (decoded is Map<String, dynamic> && decoded['games'] is List) {
+          sourceKind = 'json';
+          addedCount = _parseCustomJson(decoded['games'] as List<dynamic>, forcedPlatform);
+        } else if (decoded is List<dynamic>) {
+          sourceKind = 'json';
+          addedCount = _parseCustomJson(decoded, forcedPlatform);
+        }
+      } else {
+        sourceKind = 'html';
+        addedCount = _parseHtmlDirectory(res.body, uri, forcedPlatform);
       }
-    }
 
-    _sources.add(
-      CatalogSource(
-        id: 'src_${DateTime.now().millisecondsSinceEpoch}',
-        name: uri.host,
+      final int existingIdx =
+          _sources.indexWhere((CatalogSource s) => s.url == rawUrl.trim());
+      final CatalogSource src = CatalogSource(
+        id: existingIdx >= 0
+            ? _sources[existingIdx].id
+            : 'src_${DateTime.now().millisecondsSinceEpoch}',
+        name: _friendlySourceName(uri),
         url: rawUrl.trim(),
-        isArchiveOrg: isArchive,
+        kind: sourceKind,
         gameCount: addedCount,
         lastSyncedAt: DateTime.now(),
-      ),
+      );
+      if (existingIdx >= 0) {
+        _sources[existingIdx] = src;
+      } else {
+        _sources.add(src);
+      }
+
+      await _persist();
+      _log(
+        'TAMAMLANDI: $addedCount yeni oyun Magaza ve Arama havuzuna eklendi.',
+        'acc',
+      );
+      return addedCount;
+    } finally {
+      _isScanning = false;
+      notifyListeners();
+    }
+  }
+
+  int _parseArchiveJson(
+    Map<String, dynamic> decoded,
+    Uri sourceUri,
+    ExonPlatform? forcedPlatform,
+  ) {
+    int added = 0;
+    final String identifier = _archiveIdentifier(sourceUri);
+    final List<dynamic> files =
+        (decoded['files'] as List<dynamic>?) ?? <dynamic>[];
+    for (final dynamic f in files) {
+      if (f is! Map<String, dynamic>) continue;
+      final String name = (f['name'] as String?) ?? '';
+      if (name.isEmpty) continue;
+      final ExonPlatform? plat = forcedPlatform ??
+          detectPlatformSmart(name, contextUrl: sourceUri.toString());
+      if (plat == null) continue;
+      final PlatformSpec spec = PlatformCatalog.byPlatform(plat);
+      final String title = cleanRomTitle(name);
+      if (title.isEmpty) continue;
+
+      final String id = _buildGameId(spec.dirName, title);
+      if (_games.any((GameEntry g) => g.id == id)) continue;
+
+      final int size = int.tryParse('${f['size'] ?? 0}') ?? 0;
+      final String encodedPath = name
+          .split('/')
+          .map(Uri.encodeComponent)
+          .join('/');
+      _games.add(
+        GameEntry(
+          id: id,
+          title: title,
+          platform: plat,
+          genre: 'Klasik',
+          year: _extractYear(name) ?? 1990,
+          sizeBytes: size,
+          fileName: p.basename(name),
+          originalDescription:
+              '${sourceUri.host} kaynagindan otomatik eslestirildi. Hedef: /roms/${spec.dirName}/',
+          developer: sourceUri.host,
+          downloadUrl: 'https://archive.org/download/$identifier/$encodedPath',
+          tags: <String>[spec.shortLabel, 'Archive.org'],
+          popularity: 72 + (added % 22),
+        ),
+      );
+      added++;
+      if (added <= 12) {
+        _log('ESLESTI  $title  [${spec.shortLabel}] -> /roms/${spec.dirName}/', 'ok');
+      }
+    }
+    return added;
+  }
+
+  int _parseCustomJson(List<dynamic> list, ExonPlatform? forcedPlatform) {
+    int added = 0;
+    for (final dynamic item in list) {
+      if (item is! Map<String, dynamic>) continue;
+      final String fileName = (item['fileName'] as String?) ??
+          (item['file'] as String?) ??
+          '';
+      final String dlUrl = (item['downloadUrl'] as String?) ??
+          (item['url'] as String?) ??
+          '';
+      final String probe = fileName.isNotEmpty ? fileName : dlUrl;
+      final ExonPlatform? plat = forcedPlatform ??
+          detectPlatformSmart(probe, contextUrl: dlUrl);
+      if (plat == null) continue;
+      final PlatformSpec spec = PlatformCatalog.byPlatform(plat);
+      final String title = (item['title'] as String?) ?? cleanRomTitle(probe);
+      if (title.isEmpty) continue;
+      final String id = (item['id'] as String?) ?? _buildGameId(spec.dirName, title);
+      if (_games.any((GameEntry g) => g.id == id)) continue;
+
+      _games.add(
+        GameEntry(
+          id: id,
+          title: title,
+          platform: plat,
+          genre: (item['genre'] as String?) ?? 'Klasik',
+          year: (item['year'] as num?)?.toInt() ?? _extractYear(probe) ?? 1990,
+          sizeBytes: (item['sizeBytes'] as num?)?.toInt() ?? 0,
+          fileName: fileName.isNotEmpty ? p.basename(fileName) : p.basename(dlUrl),
+          originalDescription: (item['description'] as String?) ??
+              'JSON katalog kaynagindan eklendi.',
+          developer: (item['developer'] as String?) ?? 'Bilinmiyor',
+          downloadUrl: dlUrl.isNotEmpty ? dlUrl : null,
+          expectedSha256: item['sha256'] as String?,
+          coverUrl: item['coverUrl'] as String?,
+          heroUrl: item['heroUrl'] as String?,
+          previewVideoUrl: item['previewVideoUrl'] as String?,
+          tags: ((item['tags'] as List<dynamic>?) ?? <dynamic>[spec.shortLabel])
+              .map((dynamic e) => e.toString())
+              .toList(),
+          popularity: (item['popularity'] as num?)?.toInt() ?? (74 + (added % 20)),
+        ),
+      );
+      added++;
+    }
+    return added;
+  }
+
+  /// Herhangi bir HTML dizin listesi veya ROM indirme sitesi sayfasindaki
+  /// tum ROM dosya baglantilarini (`<a href="...">`) ayiklar.
+  int _parseHtmlDirectory(
+    String html,
+    Uri baseUri,
+    ExonPlatform? forcedPlatform,
+  ) {
+    int added = 0;
+    final RegExp hrefRe = RegExp(
+      r'''href\s*=\s*["']([^"'#?]+)["']''',
+      caseSensitive: false,
     );
-    notifyListeners();
-    return addedCount;
+    final Iterable<RegExpMatch> matches = hrefRe.allMatches(html);
+    for (final RegExpMatch m in matches) {
+      final String href = m.group(1) ?? '';
+      if (href.isEmpty || href == '../' || href.endsWith('/')) continue;
+      final Uri resolved = baseUri.resolve(href);
+      final String rawName = resolved.pathSegments.isNotEmpty
+          ? resolved.pathSegments.last
+          : href;
+      String decodedName = rawName;
+      try {
+        decodedName = Uri.decodeComponent(rawName);
+      } catch (_) {}
+
+      final ExonPlatform? plat = forcedPlatform ??
+          detectPlatformSmart(decodedName, contextUrl: resolved.toString());
+      if (plat == null) continue;
+      final PlatformSpec spec = PlatformCatalog.byPlatform(plat);
+      final String title = cleanRomTitle(decodedName);
+      if (title.isEmpty) continue;
+
+      final String id = _buildGameId(spec.dirName, title);
+      if (_games.any((GameEntry g) => g.id == id)) continue;
+
+      _games.add(
+        GameEntry(
+          id: id,
+          title: title,
+          platform: plat,
+          genre: 'Klasik',
+          year: _extractYear(decodedName) ?? 1990,
+          sizeBytes: 0,
+          fileName: decodedName,
+          originalDescription:
+              '${baseUri.host} kaynagindan bulundu. Tek tikla /roms/${spec.dirName}/ dizinine indirilebilir.',
+          developer: baseUri.host,
+          downloadUrl: resolved.toString(),
+          tags: <String>[spec.shortLabel, baseUri.host],
+          popularity: 70 + (added % 25),
+        ),
+      );
+      added++;
+      if (added <= 12) {
+        _log('BULUNDU  $title  [${spec.shortLabel}] -> ${resolved.host}', 'ok');
+      }
+    }
+    if (added == 0) {
+      _log(
+        'UYARI: Bu sayfada dogrudan indirilebilir ROM baglantisi (.nes/.sfc/.gba/.md/.a26/.chd/.iso/.zip) bulunamadi.',
+        'warn',
+      );
+    }
+    return added;
+  }
+
+  static String _buildGameId(String platformDir, String cleanTitle) {
+    final String slug = cleanTitle
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9]+'), '_')
+        .replaceAll(RegExp(r'^_+|_+$'), '');
+    return '${platformDir}_${slug.isEmpty ? cleanTitle.hashCode.abs() : slug}';
+  }
+
+  static int? _extractYear(String text) {
+    final RegExpMatch? m = RegExp(r'\b(19[789]\d|20[012]\d)\b').firstMatch(text);
+    return m != null ? int.tryParse(m.group(1)!) : null;
+  }
+
+  static String _friendlySourceName(Uri uri) {
+    final List<String> segs =
+        uri.pathSegments.where((String s) => s.isNotEmpty).toList();
+    if (segs.isNotEmpty) {
+      String last = segs.last;
+      try {
+        last = Uri.decodeComponent(last);
+      } catch (_) {}
+      if (last.length > 2) return '${uri.host} / $last';
+    }
+    return uri.host;
   }
 
   static String _archiveIdentifier(Uri uri) {
     final List<String> segs = uri.pathSegments;
-    final int idx = segs.indexOf('details');
-    if (idx >= 0 && idx + 1 < segs.length) return segs[idx + 1];
+    for (final String marker in const <String>['details', 'download']) {
+      final int idx = segs.indexOf(marker);
+      if (idx >= 0 && idx + 1 < segs.length) return segs[idx + 1];
+    }
     return segs.isNotEmpty ? segs.last : '';
   }
 

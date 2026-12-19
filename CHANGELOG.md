@@ -2,6 +2,14 @@
 
 Tum onemli degisiklikler bu dosyada Semantik Surumleme (`vMAJOR.MINOR.PATCH`) standardina gore belgelenir.
 
+## [0.1.2] - 2026-12-20
+
+### Eklenenler ve Duzeltmeler
+- **Prototip ile Birebir Konsol Arayuzu**: Tam ekran Hero Backdrop, 3:4 kapak ve 16:8 platform sanati (`ExonGameCover`, `ExonHeroBackdrop`, `ExonPlatformBanner`), `[Q]`/`[E]` omuz tuslu ust bar, alt Console Legend bari, Steam bolunmus kutuphane ve sol menulu Ayarlar ekrani.
+- **Bos Ornek Oyunlar Kaldirildi**: Baslangicta uydurma oyunlar gosterilmez; kullanicinin ekledigi kaynaklar ve yerel `/roms/` klasoru taranir.
+- **HTML ROM Sitesi + Archive.org + JSON Tarayici**: Ayarlar > ROM Kaynaklari'ndan eklenen herhangi bir HTML dizin veya ROM indirme sitesi dogrudan Magaza aramasina ve tek tikla indirme kuyruguna baglanir; kaynaklar diske kalici kaydedilir.
+- **ZIP Cikarma, On-Demand Cekirdek Bekleme ve FFI Yol Duzeltmesi**: Cikarilan gercek ROM/DLL yolunun cozulmesi ve `CoreManager.ensureCoreReady` indirme tamamlanma beklemesi.
+
 ## [0.1.1] - 2026-12-20
 
 ### Eklenenler ve Duzeltmeler

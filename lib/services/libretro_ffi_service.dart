@@ -58,30 +58,38 @@ class LibretroFfiService {
 
   bool attachBridge({String? customLibraryPath}) {
     if (_lib != null) return true;
-    try {
-      final String libName = customLibraryPath ??
-          (Platform.isWindows ? 'exon_bridge.dll' : 'libexon_bridge.so');
-      final DynamicLibrary dylib = DynamicLibrary.open(libName);
-      _lib = dylib;
-      _loadCore = dylib.lookupFunction<_LoadStrNative, _LoadStrDart>('exon_load_core');
-      _loadGame = dylib.lookupFunction<_LoadStrNative, _LoadStrDart>('exon_load_game');
-      _runFrame = dylib.lookupFunction<_VoidNative, _VoidDart>('exon_run_frame');
-      _unloadGame = dylib.lookupFunction<_VoidNative, _VoidDart>('exon_unload_game');
-      _unloadCore = dylib.lookupFunction<_VoidNative, _VoidDart>('exon_unload_core');
-      _setInputButton =
-          dylib.lookupFunction<_SetBtnNative, _SetBtnDart>('exon_set_input_button');
-      _saveState =
-          dylib.lookupFunction<_LoadStrNative, _LoadStrDart>('exon_save_state_to_file');
-      _loadState =
-          dylib.lookupFunction<_LoadStrNative, _LoadStrDart>('exon_load_state_from_file');
-      _getFrameInfo =
-          dylib.lookupFunction<_GetInfoNative, _GetInfoDart>('exon_get_frame_info');
-      _getVideoBuffer =
-          dylib.lookupFunction<_GetVideoNative, _GetVideoDart>('exon_get_video_buffer');
-      return true;
-    } catch (_) {
-      return false;
+    final List<String> candidates = <String>[
+      if (customLibraryPath != null) customLibraryPath,
+      if (Platform.isWindows) ...<String>[
+        '${File(Platform.resolvedExecutable).parent.path}\\exon_bridge.dll',
+        'exon_bridge.dll',
+      ] else ...<String>[
+        'libexon_bridge.so',
+      ],
+    ];
+    for (final String path in candidates) {
+      try {
+        final DynamicLibrary dylib = DynamicLibrary.open(path);
+        _lib = dylib;
+        _loadCore = dylib.lookupFunction<_LoadStrNative, _LoadStrDart>('exon_load_core');
+        _loadGame = dylib.lookupFunction<_LoadStrNative, _LoadStrDart>('exon_load_game');
+        _runFrame = dylib.lookupFunction<_VoidNative, _VoidDart>('exon_run_frame');
+        _unloadGame = dylib.lookupFunction<_VoidNative, _VoidDart>('exon_unload_game');
+        _unloadCore = dylib.lookupFunction<_VoidNative, _VoidDart>('exon_unload_core');
+        _setInputButton =
+            dylib.lookupFunction<_SetBtnNative, _SetBtnDart>('exon_set_input_button');
+        _saveState =
+            dylib.lookupFunction<_LoadStrNative, _LoadStrDart>('exon_save_state_to_file');
+        _loadState =
+            dylib.lookupFunction<_LoadStrNative, _LoadStrDart>('exon_load_state_from_file');
+        _getFrameInfo =
+            dylib.lookupFunction<_GetInfoNative, _GetInfoDart>('exon_get_frame_info');
+        _getVideoBuffer =
+            dylib.lookupFunction<_GetVideoNative, _GetVideoDart>('exon_get_video_buffer');
+        return true;
+      } catch (_) {}
     }
+    return false;
   }
 
   int loadCore(String coreLibraryPath) {

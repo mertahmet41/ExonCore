@@ -1,13 +1,12 @@
 import 'dart:io';
 
-import '../models/download_task.dart';
 import '../models/platform_core.dart';
 import 'download_manager.dart';
 import 'storage_paths.dart';
 
 /// Ihtiyac Aninda Cekirdek (On-Demand Core) yoneticisi.
 /// Oyun ilk kez acilirken ilgili libretro cekirdegi diskte yoksa
-/// buildbot/mirror uzerinden otomatik indirip hazir hale getirir.
+/// buildbot uzerinden otomatik indirir, cikarir ve hazir olana kadar bekler.
 class CoreManager {
   CoreManager({
     required StoragePaths paths,
@@ -24,6 +23,13 @@ class CoreManager {
     return _paths.coreLibraryFile(platform).exists();
   }
 
+  Future<void> removeCore(ExonPlatform platform) async {
+    final File f = _paths.coreLibraryFile(platform);
+    if (await f.exists()) {
+      await f.delete();
+    }
+  }
+
   String coreDownloadUrlForHost(ExonPlatform platform) {
     final PlatformSpec spec = PlatformCatalog.byPlatform(platform);
     if (Platform.isWindows) {
@@ -32,17 +38,22 @@ class CoreManager {
     return '$coreMirrorBaseUrl/android/latest/arm64-v8a/${spec.coreDownloadPath}_android.so.zip';
   }
 
-  /// Cekirdek hazirsa hemen yolunu dondurur; degilse indirme kuyruguna ekler.
+  /// Cekirdek hazirsa hemen yolunu dondurur; degilse indirip hazir olana kadar bekler.
   Future<File?> ensureCoreReady(ExonPlatform platform) async {
     final File libFile = _paths.coreLibraryFile(platform);
     if (await libFile.exists()) {
       return libFile;
     }
-    final DownloadTask task = await _downloads.enqueueCore(
+    final String taskId = 'core_${platform.name}';
+    await _downloads.enqueueCore(
       platform: platform,
       downloadUrl: coreDownloadUrlForHost(platform),
     );
-    if (task.status == DownloadStatus.completed && await libFile.exists()) {
+    final String? resolved = await _downloads.waitForCompletion(taskId);
+    if (resolved != null && await File(resolved).exists()) {
+      return File(resolved);
+    }
+    if (await libFile.exists()) {
       return libFile;
     }
     return null;

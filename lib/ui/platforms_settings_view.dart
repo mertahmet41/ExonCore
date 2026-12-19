@@ -1,119 +1,232 @@
 import 'package:flutter/material.dart';
 
 import '../config/build_target.dart';
+import '../models/game.dart';
 import '../models/platform_core.dart';
 import '../services/core_manager.dart';
+import '../services/storage_paths.dart';
 import '../services/store_catalog_service.dart';
 import '../services/update_service.dart';
 import '../theme/exon_theme.dart';
+import 'widgets/exon_art.dart';
 
-/// Platformlar sekmesi: 8 sistem ve On-Demand cekirdek durumu.
-class PlatformsView extends StatelessWidget {
+/// Mockup Platformlar (.plat-grid) ile birebir 4 sutunlu gorsel platform kartlari.
+class PlatformsView extends StatefulWidget {
   const PlatformsView({
     super.key,
     required this.coreManager,
+    required this.catalogService,
+    required this.onSelectPlatform,
   });
 
   final CoreManager coreManager;
+  final StoreCatalogService catalogService;
+  final ValueChanged<ExonPlatform> onSelectPlatform;
 
   @override
+  State<PlatformsView> createState() => _PlatformsViewState();
+}
+
+class _PlatformsViewState extends State<PlatformsView> {
+  @override
   Widget build(BuildContext context) {
-    return GridView.builder(
-      padding: const EdgeInsets.all(32),
-      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-        maxCrossAxisExtent: 310,
-        mainAxisSpacing: 14,
-        crossAxisSpacing: 14,
-        childAspectRatio: 1.55,
-      ),
-      itemCount: PlatformCatalog.all.length,
-      itemBuilder: (BuildContext context, int i) {
-        final PlatformSpec spec = PlatformCatalog.all[i];
-        return FutureBuilder<bool>(
-          future: coreManager.isCoreInstalled(spec.platform),
-          builder: (BuildContext context, AsyncSnapshot<bool> snap) {
-            final bool installed = snap.data ?? false;
-            return Container(
-              padding: const EdgeInsets.all(18),
-              decoration: BoxDecoration(
-                color: ExonColors.surface,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: ExonColors.line),
+    return AnimatedBuilder(
+      animation: widget.catalogService,
+      builder: (BuildContext context, Widget? _) {
+        final List<GameEntry> all = widget.catalogService.allGames;
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(48, 28, 48, 24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              const Text(
+                'Platformlar',
+                style: TextStyle(
+                  fontSize: 28,
+                  fontWeight: FontWeight.w800,
+                  color: ExonColors.textPrimary,
+                ),
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text(
-                    spec.shortLabel,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w800,
-                      color: ExonColors.accentText,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    spec.name,
-                    style: const TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w700,
-                      color: ExonColors.textPrimary,
-                    ),
-                  ),
-                  const Spacer(),
-                  Row(
-                    children: <Widget>[
-                      Text(
-                        installed ? 'Cekirdek Hazir' : 'Ihtiyac Aninda Iner',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: installed ? ExonColors.ok : ExonColors.warn,
-                        ),
-                      ),
-                      const Spacer(),
-                      if (!installed)
-                        OutlinedButton(
-                          onPressed: () =>
-                              coreManager.ensureCoreReady(spec.platform),
-                          child: const Text('Indir'),
-                        ),
-                    ],
-                  ),
-                ],
+              const SizedBox(height: 6),
+              const Text(
+                'Sistem cekirdekleri ihtiyac aninda indirilir. Bir platformdaki ilk oyununuzu actiginizda gerekli bilesen otomatik hazirlanir.',
+                style: TextStyle(color: ExonColors.textSecondary),
               ),
-            );
-          },
+              const SizedBox(height: 22),
+              Expanded(
+                child: GridView.builder(
+                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                    maxCrossAxisExtent: 340,
+                    mainAxisSpacing: 16,
+                    crossAxisSpacing: 16,
+                    childAspectRatio: 1.05,
+                  ),
+                  itemCount: PlatformCatalog.all.length,
+                  itemBuilder: (BuildContext context, int i) {
+                    final PlatformSpec spec = PlatformCatalog.all[i];
+                    final int count = all
+                        .where((GameEntry g) => g.platform == spec.platform)
+                        .length;
+                    final int installedCount = all
+                        .where((GameEntry g) =>
+                            g.platform == spec.platform && g.isInstalled)
+                        .length;
+                    return FutureBuilder<bool>(
+                      future: widget.coreManager.isCoreInstalled(spec.platform),
+                      builder: (BuildContext context, AsyncSnapshot<bool> snap) {
+                        final bool coreReady = snap.data ?? false;
+                        return InkWell(
+                          onTap: () => widget.onSelectPlatform(spec.platform),
+                          borderRadius: BorderRadius.circular(10),
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: ExonColors.surface,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: ExonColors.line),
+                            ),
+                            clipBehavior: Clip.antiAlias,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: <Widget>[
+                                AspectRatio(
+                                  aspectRatio: 16 / 8,
+                                  child: ExonPlatformBanner(spec: spec),
+                                ),
+                                Expanded(
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(14),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: <Widget>[
+                                        Text(
+                                          spec.name,
+                                          style: const TextStyle(
+                                            fontSize: 16,
+                                            fontWeight: FontWeight.w700,
+                                            color: ExonColors.textPrimary,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 8),
+                                        _pcRow(
+                                          'Kutuphanede',
+                                          '$count oyun • $installedCount yuklu',
+                                        ),
+                                        const SizedBox(height: 6),
+                                        Row(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.spaceBetween,
+                                          children: <Widget>[
+                                            const Text(
+                                              'Sistem Cekirdegi',
+                                              style: TextStyle(
+                                                fontSize: 12,
+                                                color: ExonColors.textSecondary,
+                                              ),
+                                            ),
+                                            ExonStatusPill(
+                                              label: coreReady
+                                                  ? 'Cekirdek Hazir'
+                                                  : 'Otomatik Iner',
+                                              tone: coreReady
+                                                  ? PillTone.ok
+                                                  : PillTone.warn,
+                                            ),
+                                          ],
+                                        ),
+                                        const Spacer(),
+                                        _pcRow(
+                                          'Bilesen Boyutu',
+                                          '${spec.coreSizeMb.toStringAsFixed(1)} MB',
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
         );
       },
     );
   }
+
+  Widget _pcRow(String k, String v) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: <Widget>[
+        Text(k, style: const TextStyle(fontSize: 12, color: ExonColors.textSecondary)),
+        Text(v, style: const TextStyle(fontSize: 12, color: ExonColors.textPrimary)),
+      ],
+    );
+  }
 }
 
-/// Ayarlar sekmesi: ROM URL katalog ekleme, GitHub Releases uygulama ici
-/// guncelleme kontrolu ve Kurulum Sihirbazini tekrar calistirma.
+enum SettingsSection {
+  general,
+  sources,
+  cores,
+  storage,
+  updates,
+}
+
+/// Mockup Ayarlar (.set) ile birebir sol menulu 5 bolumlu Ayarlar ekrani.
 class SettingsView extends StatefulWidget {
   const SettingsView({
     super.key,
     required this.targetConfig,
+    required this.paths,
     required this.catalogService,
+    required this.coreManager,
     required this.updateService,
     required this.onRelaunchOnboarding,
+    required this.onGoToStore,
+    this.initialSection = SettingsSection.sources,
   });
 
   final BuildTargetConfig targetConfig;
+  final StoragePaths paths;
   final StoreCatalogService catalogService;
+  final CoreManager coreManager;
   final UpdateService updateService;
   final VoidCallback onRelaunchOnboarding;
+  final VoidCallback onGoToStore;
+  final SettingsSection initialSection;
 
   @override
   State<SettingsView> createState() => _SettingsViewState();
 }
 
 class _SettingsViewState extends State<SettingsView> {
+  late SettingsSection _section;
   final TextEditingController _urlCtrl = TextEditingController();
-  String? _catalogMsg;
+  ExonPlatform? _forcedPlatform;
+  String? _statusMsg;
+  bool _statusErr = false;
   UpdateCheckResult? _updateResult;
-  bool _busy = false;
+  bool _checkingUpdate = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _section = widget.initialSection;
+  }
+
+  @override
+  void didUpdateWidget(covariant SettingsView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initialSection != oldWidget.initialSection) {
+      _section = widget.initialSection;
+    }
+  }
 
   @override
   void dispose() {
@@ -121,162 +234,613 @@ class _SettingsViewState extends State<SettingsView> {
     super.dispose();
   }
 
-  Future<void> _importUrl() async {
-    if (_urlCtrl.text.trim().isEmpty) return;
+  Future<void> _importUrl([String? overrideUrl]) async {
+    final String raw = (overrideUrl ?? _urlCtrl.text).trim();
+    if (raw.isEmpty) return;
     setState(() {
-      _busy = true;
-      _catalogMsg = null;
+      _statusMsg = null;
+      _statusErr = false;
     });
     try {
-      final int added = await widget.catalogService.importFromUrl(_urlCtrl.text);
-      setState(() => _catalogMsg = '$added yeni oyun kataloga eklendi.');
+      final int added = await widget.catalogService.importFromUrl(
+        raw,
+        forcedPlatform: _forcedPlatform,
+      );
+      setState(() {
+        _statusErr = false;
+        _statusMsg =
+            '$added oyun basariyla tarandi ve Magaza aramasina eklendi.';
+      });
     } catch (e) {
-      setState(() => _catalogMsg = 'Hata: $e');
-    } finally {
-      setState(() => _busy = false);
+      setState(() {
+        _statusErr = true;
+        _statusMsg = 'Tarama hatasi: $e';
+      });
     }
   }
 
   Future<void> _checkUpdates() async {
-    setState(() => _busy = true);
+    setState(() => _checkingUpdate = true);
     final UpdateCheckResult res = await widget.updateService.checkForUpdates();
     setState(() {
       _updateResult = res;
-      _busy = false;
+      _checkingUpdate = false;
     });
   }
 
   @override
   Widget build(BuildContext context) {
-    return ListView(
-      padding: const EdgeInsets.all(32),
-      children: <Widget>[
-        Text('Ayarlar ve Sistem',
-            style: Theme.of(context).textTheme.headlineMedium),
-        const SizedBox(height: 6),
-        Text(
-          'Hedef paket: ${widget.targetConfig.displayLabel}  •  Surum: v${widget.updateService.currentVersion}',
-          style: const TextStyle(color: ExonColors.textSecondary),
-        ),
-        const SizedBox(height: 24),
-        // ROM Katalog URL
-        Container(
-          padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(
-            color: ExonColors.surface,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: ExonColors.line),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              const Text(
-                'ROM Kaynagi / Katalog URL Ekle (Archive.org veya JSON)',
-                style: TextStyle(
-                  fontWeight: FontWeight.w700,
-                  color: ExonColors.textPrimary,
-                ),
+    return AnimatedBuilder(
+      animation: widget.catalogService,
+      builder: (BuildContext context, Widget? _) {
+        return Row(
+          children: <Widget>[
+            // Sol Dikey Ayarlar Menusu (mockup .set-menu)
+            Container(
+              width: 268,
+              decoration: const BoxDecoration(
+                color: ExonColors.bg1,
+                border: Border(right: BorderSide(color: ExonColors.line)),
               ),
-              const SizedBox(height: 12),
-              Row(
+              child: ListView(
+                padding: const EdgeInsets.all(14),
                 children: <Widget>[
-                  Expanded(
-                    child: TextField(
-                      controller: _urlCtrl,
-                      decoration: const InputDecoration(
-                        hintText:
-                            'https://archive.org/details/... veya https://.../catalog.json',
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  ElevatedButton(
-                    onPressed: _busy ? null : _importUrl,
-                    child: const Text('Ekle ve Tara'),
-                  ),
+                  _menuItem(SettingsSection.sources, Icons.public,
+                      'ROM Kaynaklari ve Katalog'),
+                  _menuItem(SettingsSection.cores, Icons.memory,
+                      'Sistem Cekirdekleri'),
+                  _menuItem(SettingsSection.general, Icons.tune,
+                      'Genel ve Arayuz'),
+                  _menuItem(SettingsSection.storage, Icons.storage, 'Depolama'),
+                  _menuItem(SettingsSection.updates, Icons.system_update_alt,
+                      'Sistem ve Guncelleme'),
                 ],
               ),
-              if (_catalogMsg != null) ...<Widget>[
-                const SizedBox(height: 10),
-                Text(
-                  _catalogMsg!,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    color: ExonColors.accentText,
+            ),
+            // Sag Icerik
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(40, 28, 40, 48),
+                child: _buildSection(),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _menuItem(SettingsSection sec, IconData ic, String label) {
+    final bool active = _section == sec;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: InkWell(
+        onTap: () => setState(() => _section = sec),
+        borderRadius: BorderRadius.circular(6),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+          decoration: BoxDecoration(
+            color: active ? ExonColors.surface2 : Colors.transparent,
+            borderRadius: BorderRadius.circular(6),
+          ),
+          child: Row(
+            children: <Widget>[
+              Icon(
+                ic,
+                size: 18,
+                color: active ? ExonColors.accentText : ExonColors.textSecondary,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+                    color: active
+                        ? ExonColors.textPrimary
+                        : ExonColors.textSecondary,
                   ),
                 ),
-              ],
+              ),
             ],
           ),
         ),
-        const SizedBox(height: 16),
-        // GitHub Releases Uygulama Ici Guncelleme
+      ),
+    );
+  }
+
+  Widget _buildSection() {
+    switch (_section) {
+      case SettingsSection.sources:
+        return _buildSourcesSection();
+      case SettingsSection.cores:
+        return _buildCoresSection();
+      case SettingsSection.storage:
+        return _buildStorageSection();
+      case SettingsSection.updates:
+        return _buildUpdatesSection();
+      case SettingsSection.general:
+        return _buildGeneralSection();
+    }
+  }
+
+  Widget _buildSourcesSection() {
+    final bool scanning = widget.catalogService.isScanning;
+    final List<CatalogSource> sources = widget.catalogService.sources;
+    final List<ScanLogEntry> logs = widget.catalogService.scanLogs;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        const Text(
+          'ROM Kaynaklari ve Katalog URL Sistemi',
+          style: TextStyle(
+            fontSize: 24,
+            fontWeight: FontWeight.w800,
+            color: ExonColors.textPrimary,
+          ),
+        ),
+        const SizedBox(height: 6),
+        const Text(
+          'ROM indirme sitesi / HTML dizin linki, Archive.org koleksiyon URL adresi veya JSON katalog linki girin. Eklenen tum kaynaklar dogrudan Magaza aramasinda cikar ve tek tikla indirilir.',
+          style: TextStyle(color: ExonColors.textSecondary, height: 1.5),
+        ),
+        const SizedBox(height: 22),
+        const Text(
+          'YENI KAYNAK EKLE',
+          style: TextStyle(
+            fontSize: 11,
+            letterSpacing: 1.6,
+            fontWeight: FontWeight.w700,
+            color: ExonColors.textMuted,
+          ),
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: <Widget>[
+            Expanded(
+              child: TextField(
+                controller: _urlCtrl,
+                onSubmitted: (_) => _importUrl(),
+                decoration: const InputDecoration(
+                  hintText:
+                      'https://archive.org/details/... veya ROM dizin sitesi / JSON URL',
+                  prefixIcon: Icon(Icons.link, size: 18),
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            DropdownButtonHideUnderline(
+              child: Container(
+                height: 46,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                decoration: BoxDecoration(
+                  color: ExonColors.bg1,
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(color: ExonColors.line2),
+                ),
+                child: DropdownButton<ExonPlatform?>(
+                  value: _forcedPlatform,
+                  dropdownColor: ExonColors.surface,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    color: ExonColors.textPrimary,
+                  ),
+                  items: <DropdownMenuItem<ExonPlatform?>>[
+                    const DropdownMenuItem<ExonPlatform?>(
+                      value: null,
+                      child: Text('Platform: Otomatik'),
+                    ),
+                    for (final PlatformSpec p in PlatformCatalog.all)
+                      DropdownMenuItem<ExonPlatform?>(
+                        value: p.platform,
+                        child: Text(p.shortLabel),
+                      ),
+                  ],
+                  onChanged: (ExonPlatform? v) =>
+                      setState(() => _forcedPlatform = v),
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            ElevatedButton.icon(
+              onPressed: scanning ? null : () => _importUrl(),
+              icon: Icon(scanning ? Icons.hourglass_top : Icons.add, size: 18),
+              label: Text(scanning ? 'Taraniyor...' : 'Ekle ve Tara'),
+            ),
+          ],
+        ),
+        if (_statusMsg != null) ...<Widget>[
+          const SizedBox(height: 12),
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: Text(
+                  _statusMsg!,
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: _statusErr ? ExonColors.err : ExonColors.ok,
+                  ),
+                ),
+              ),
+              if (!_statusErr)
+                OutlinedButton.icon(
+                  onPressed: widget.onGoToStore,
+                  icon: const Icon(Icons.search, size: 16),
+                  label: const Text('Magazada Ara'),
+                ),
+            ],
+          ),
+        ],
+        const SizedBox(height: 22),
+        const Text(
+          'TARAMA GUNLUGU',
+          style: TextStyle(
+            fontSize: 11,
+            letterSpacing: 1.6,
+            fontWeight: FontWeight.w700,
+            color: ExonColors.textMuted,
+          ),
+        ),
+        const SizedBox(height: 8),
         Container(
-          padding: const EdgeInsets.all(20),
+          height: 170,
+          width: double.infinity,
+          padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
-            color: ExonColors.surface,
+            color: const Color(0xFF0A0C0F),
             borderRadius: BorderRadius.circular(10),
             border: Border.all(color: ExonColors.line),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Row(
+          child: logs.isEmpty
+              ? const Text(
+                  'Bir ROM kaynagi URL adresi girip "Ekle ve Tara" butonuna basin. Desteklenen bicimler: HTML dizin listeleri, Archive.org koleksiyonlari ve JSON kataloglar.',
+                  style: TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 12,
+                    color: ExonColors.textMuted,
+                  ),
+                )
+              : ListView.builder(
+                  itemCount: logs.length,
+                  itemBuilder: (BuildContext _, int i) {
+                    final ScanLogEntry e = logs[i];
+                    Color c = ExonColors.textSecondary;
+                    if (e.level == 'ok') c = ExonColors.ok;
+                    if (e.level == 'warn') c = ExonColors.warn;
+                    if (e.level == 'err') c = ExonColors.err;
+                    if (e.level == 'acc') c = ExonColors.accentText;
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 3),
+                      child: Text(
+                        '${e.timestamp}   ${e.message}',
+                        style: TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 12,
+                          color: c,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+        ),
+        const SizedBox(height: 24),
+        Text(
+          'KAYITLI ROM KAYNAKLARI (${sources.length})',
+          style: const TextStyle(
+            fontSize: 11,
+            letterSpacing: 1.6,
+            fontWeight: FontWeight.w700,
+            color: ExonColors.textMuted,
+          ),
+        ),
+        const SizedBox(height: 10),
+        if (sources.isEmpty)
+          const Text(
+            'Henuz kayitli kaynak yok.',
+            style: TextStyle(color: ExonColors.textMuted),
+          )
+        else
+          for (final CatalogSource src in sources)
+            Container(
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: ExonColors.surface,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: ExonColors.line),
+              ),
+              child: Row(
                 children: <Widget>[
-                  const Expanded(
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: ExonColors.bg1,
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: ExonColors.line2),
+                    ),
+                    child: const Icon(Icons.dns_outlined,
+                        size: 18, color: ExonColors.textSecondary),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
+                        Row(
+                          children: <Widget>[
+                            Text(
+                              src.name,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                                color: ExonColors.textPrimary,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            ExonStatusPill(
+                              label: src.kind.toUpperCase(),
+                              tone: PillTone.ok,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 3),
                         Text(
-                          'Uygulama Guncellemeleri (GitHub Releases)',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w700,
-                            color: ExonColors.textPrimary,
+                          src.url,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontFamily: 'monospace',
+                            fontSize: 11.5,
+                            color: ExonColors.textMuted,
                           ),
                         ),
-                        SizedBox(height: 4),
+                        const SizedBox(height: 2),
                         Text(
-                          'Hedef pakete uygun en son surumu kontrol eder, SHA-256 dogrular ve kurulumu baslatir.',
-                          style: TextStyle(
-                            fontSize: 12,
+                          '${src.gameCount} oyun eslestirildi',
+                          style: const TextStyle(
+                            fontSize: 11.5,
                             color: ExonColors.textSecondary,
                           ),
                         ),
                       ],
                     ),
                   ),
-                  ElevatedButton(
-                    onPressed: _busy ? null : _checkUpdates,
-                    child: const Text('Guncellemeleri Kontrol Et'),
+                  OutlinedButton(
+                    onPressed: scanning ? null : () => _importUrl(src.url),
+                    child: const Text('Yeniden Tara'),
+                  ),
+                  const SizedBox(width: 8),
+                  IconButton(
+                    tooltip: 'Kaynagi Sil',
+                    icon: const Icon(Icons.delete_outline,
+                        color: ExonColors.textSecondary),
+                    onPressed: () => widget.catalogService.removeSource(src.id),
                   ),
                 ],
               ),
-              if (_updateResult != null) ...<Widget>[
-                const SizedBox(height: 12),
-                Text(
-                  _updateResult!.error != null
-                      ? 'Kontrol basarisiz: ${_updateResult!.error}'
-                      : _updateResult!.hasUpdate
-                          ? 'Yeni surum hazir: ${_updateResult!.latestTag} (${widget.targetConfig.releaseAssetName})'
-                          : 'Uygulamaniz guncel (v${widget.updateService.currentVersion}).',
-                  style: TextStyle(
-                    color: _updateResult!.hasUpdate
-                        ? ExonColors.ok
-                        : ExonColors.textSecondary,
-                  ),
+            ),
+      ],
+    );
+  }
+
+  Widget _buildCoresSection() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        const Text(
+          'Sistem Cekirdekleri',
+          style: TextStyle(
+            fontSize: 24,
+            fontWeight: FontWeight.w800,
+            color: ExonColors.textPrimary,
+          ),
+        ),
+        const SizedBox(height: 6),
+        const Text(
+          'Cekirdekler ihtiyac aninda indirilir; isterseniz buradan onceden indirip kaldirabilirsiniz.',
+          style: TextStyle(color: ExonColors.textSecondary),
+        ),
+        const SizedBox(height: 20),
+        Container(
+          decoration: BoxDecoration(
+            color: ExonColors.surface,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: ExonColors.line),
+          ),
+          child: Column(
+            children: <Widget>[
+              for (final PlatformSpec spec in PlatformCatalog.all)
+                FutureBuilder<bool>(
+                  future: widget.coreManager.isCoreInstalled(spec.platform),
+                  builder: (BuildContext _, AsyncSnapshot<bool> snap) {
+                    final bool ready = snap.data ?? false;
+                    return Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 12,
+                      ),
+                      decoration: const BoxDecoration(
+                        border: Border(
+                          bottom: BorderSide(color: ExonColors.line),
+                        ),
+                      ),
+                      child: Row(
+                        children: <Widget>[
+                          const Icon(Icons.memory,
+                              size: 20, color: ExonColors.accentText),
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: <Widget>[
+                                Text(
+                                  spec.name,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                    color: ExonColors.textPrimary,
+                                  ),
+                                ),
+                                Text(
+                                  '${spec.coreId} • ${spec.coreSizeMb.toStringAsFixed(1)} MB',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: ExonColors.textMuted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          ExonStatusPill(
+                            label: ready ? 'Cekirdek Hazir' : 'Otomatik Iner',
+                            tone: ready ? PillTone.ok : PillTone.warn,
+                          ),
+                          const SizedBox(width: 12),
+                          if (ready)
+                            TextButton(
+                              onPressed: () async {
+                                await widget.coreManager
+                                    .removeCore(spec.platform);
+                                setState(() {});
+                              },
+                              child: const Text('Kaldir'),
+                            )
+                          else
+                            OutlinedButton(
+                              onPressed: () async {
+                                await widget.coreManager
+                                    .ensureCoreReady(spec.platform);
+                                if (mounted) setState(() {});
+                              },
+                              child: const Text('Indir'),
+                            ),
+                        ],
+                      ),
+                    );
+                  },
                 ),
-              ],
             ],
           ),
         ),
-        const SizedBox(height: 16),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: OutlinedButton(
-            onPressed: widget.onRelaunchOnboarding,
-            child: const Text('Kurulum Sihirbazini Tekrar Calistir'),
+      ],
+    );
+  }
+
+  Widget _buildGeneralSection() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        const Text(
+          'Genel ve Arayuz',
+          style: TextStyle(
+            fontSize: 24,
+            fontWeight: FontWeight.w800,
+            color: ExonColors.textPrimary,
           ),
         ),
+        const SizedBox(height: 6),
+        Text(
+          'Bu kurulum ${widget.targetConfig.displayLabel} icin sabit yapilandirilmistir.',
+          style: const TextStyle(color: ExonColors.textSecondary),
+        ),
+        const SizedBox(height: 24),
+        OutlinedButton.icon(
+          onPressed: widget.onRelaunchOnboarding,
+          icon: const Icon(Icons.replay, size: 18),
+          label: const Text('Kurulum Sihirbazini Tekrar Calistir'),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildStorageSection() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        const Text(
+          'Depolama ve Dizin Yapisi',
+          style: TextStyle(
+            fontSize: 24,
+            fontWeight: FontWeight.w800,
+            color: ExonColors.textPrimary,
+          ),
+        ),
+        const SizedBox(height: 16),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            color: ExonColors.surface,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: ExonColors.line),
+          ),
+          child: Text(
+            'Kok Dizin: ${widget.paths.rootDir.path}\n'
+            'ROM Dizini: ${widget.paths.romsRoot.path}\n'
+            'Cekirdekler: ${widget.paths.coresRoot.path}\n'
+            'Medya Onbellegi: ${widget.paths.mediaRoot.path}\n'
+            'Kayitlar: ${widget.paths.savesRoot.path}',
+            style: const TextStyle(
+              fontFamily: 'monospace',
+              fontSize: 12.5,
+              height: 1.8,
+              color: ExonColors.textSecondary,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildUpdatesSection() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        const Text(
+          'Sistem ve Guncelleme',
+          style: TextStyle(
+            fontSize: 24,
+            fontWeight: FontWeight.w800,
+            color: ExonColors.textPrimary,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          'Mevcut Surum: v${widget.updateService.currentVersion} • Hedef: ${widget.targetConfig.displayLabel} (${widget.targetConfig.releaseAssetName})',
+          style: const TextStyle(color: ExonColors.textSecondary),
+        ),
+        const SizedBox(height: 20),
+        ElevatedButton.icon(
+          onPressed: _checkingUpdate ? null : _checkUpdates,
+          icon: const Icon(Icons.system_update_alt, size: 18),
+          label: Text(_checkingUpdate
+              ? 'Kontrol Ediliyor...'
+              : 'GitHub Releases Guncelleme Kontrol Et'),
+        ),
+        if (_updateResult != null) ...<Widget>[
+          const SizedBox(height: 14),
+          Text(
+            _updateResult!.error != null
+                ? 'Hata: ${_updateResult!.error}'
+                : _updateResult!.hasUpdate
+                    ? 'Yeni surum hazir: ${_updateResult!.latestTag}'
+                    : 'Uygulamaniz guncel (v${widget.updateService.currentVersion}).',
+            style: TextStyle(
+              color: _updateResult!.hasUpdate
+                  ? ExonColors.ok
+                  : ExonColors.textSecondary,
+            ),
+          ),
+          if (_updateResult!.hasUpdate) ...<Widget>[
+            const SizedBox(height: 10),
+            OutlinedButton(
+              onPressed: () =>
+                  widget.updateService.downloadAndInstall(_updateResult!),
+              child: const Text('Indir ve Kur'),
+            ),
+          ],
+        ],
       ],
     );
   }

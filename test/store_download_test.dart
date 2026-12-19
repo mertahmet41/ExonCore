@@ -55,4 +55,21 @@ void main() {
       isEmpty,
     );
   });
+
+  test('HTML/ZIP baglamindan platformu akilli tespit eder', () {
+    expect(
+      StoreCatalogService.detectPlatformSmart(
+        'Super Game (USA).zip',
+        contextUrl: 'https://example.com/files/No-Intro/Nintendo%20-%20Super%20Nintendo/',
+      ),
+      ExonPlatform.snes,
+    );
+    expect(
+      StoreCatalogService.detectPlatformSmart(
+        'Pitfall (USA).zip',
+        contextUrl: 'https://example.com/atari-2600/',
+      ),
+      ExonPlatform.atari,
+    );
+  });
 }
