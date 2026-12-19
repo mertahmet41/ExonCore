@@ -18,6 +18,10 @@ android {
     namespace = "dev.exoncore.app"
     compileSdk = 34
 
+    buildFeatures {
+        resValues = true
+    }
+
     defaultConfig {
         applicationId = "dev.exoncore.app"
         minSdk = 24
