@@ -1,0 +1,136 @@
+name: Release ExonCore
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build_android:
+    name: Build Android APKs (mobile & tv)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.24.0'
+          channel: stable
+      - name: Ensure Android runner scaffold and run tests
+        run: |
+          flutter create --platforms=android --org dev.exoncore .
+          flutter pub get
+          flutter test
+      - name: Configure Android Release Keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/app/upload-keystore.jks
+            cat <<EOF > android/key.properties
+          storePassword=$ANDROID_KEYSTORE_PASSWORD
+          keyPassword=$ANDROID_KEY_PASSWORD
+          keyAlias=$ANDROID_KEY_ALIAS
+          storeFile=upload-keystore.jks
+          EOF
+          else
+            echo "Not: ANDROID_KEYSTORE_BASE64 secret tanimli degil; bu surum icin RSA-2048 release keystore otomatik uretiliyor."
+            keytool -genkeypair -v \
+              -keystore android/app/upload-keystore.jks \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -alias exoncore-release \
+              -storepass exoncore-ci-pass \
+              -keypass exoncore-ci-pass \
+              -dname "CN=ExonCore, OU=Release, O=ExonCore, L=Istanbul, S=TR, C=TR"
+            cat <<EOF > android/key.properties
+          storePassword=exoncore-ci-pass
+          keyPassword=exoncore-ci-pass
+          keyAlias=exoncore-release
+          storeFile=upload-keystore.jks
+          EOF
+          fi
+      - name: Build mobile flavor APK (signed)
+        run: |
+          flutter build apk --release --flavor mobile \
+            --dart-define=EXON_TARGET=mobile \
+            --dart-define=EXON_GH_OWNER=${{ github.repository_owner }} \
+            --dart-define=EXON_GH_REPO=${{ github.event.repository.name }}
+          cp build/app/outputs/flutter-apk/app-mobile-release.apk exoncore-mobile.apk
+      - name: Build tv flavor APK
+        run: |
+          flutter build apk --release --flavor tv \
+            --dart-define=EXON_TARGET=tv \
+            --dart-define=EXON_GH_OWNER=${{ github.repository_owner }} \
+            --dart-define=EXON_GH_REPO=${{ github.event.repository.name }}
+          cp build/app/outputs/flutter-apk/app-tv-release.apk exoncore-tv.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apks
+          path: |
+            exoncore-mobile.apk
+            exoncore-tv.apk
+
+  build_windows:
+    name: Build Windows PC Release
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.24.0'
+          channel: stable
+      - name: Build native C++ libretro bridge DLL
+        shell: pwsh
+        run: |
+          cmake -S native/libretro_bridge -B build/exon_bridge
+          cmake --build build/exon_bridge --config Release
+      - name: Build Flutter Windows release
+        shell: pwsh
+        run: |
+          flutter create --platforms=windows --org dev.exoncore .
+          flutter pub get
+          flutter build windows --release `
+            --dart-define=EXON_TARGET=windows `
+            --dart-define=EXON_GH_OWNER=${{ github.repository_owner }} `
+            --dart-define=EXON_GH_REPO=${{ github.event.repository.name }}
+          Copy-Item build/exon_bridge/Release/exon_bridge.dll build/windows/x64/runner/Release/
+          Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath exoncore-windows.zip -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-zip
+          path: exoncore-windows.zip
+
+  publish_release:
+    name: Generate SHA256SUMS and Publish GitHub Release
+    needs: [build_android, build_windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Generate SHA256SUMS.txt
+        working-directory: dist
+        run: |
+          sha256sum exoncore-mobile.apk exoncore-tv.apk exoncore-windows.zip > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/exoncore-mobile.apk
+            dist/exoncore-tv.apk
+            dist/exoncore-windows.zip
+            dist/SHA256SUMS.txt

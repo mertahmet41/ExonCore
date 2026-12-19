@@ -1,0 +1,38 @@
+# Flutter / Dart
+.dart_tool/
+.packages
+.pub-cache/
+.pub/
+build/
+*.iml
+.idea/
+.vscode/
+
+# Android / Gradle
+android/.gradle/
+android/local.properties
+android/key.properties
+android/app/debug/
+android/app/profile/
+android/app/release/
+*.keystore
+*.jks
+
+# Windows / CMake
+CMakeCache.txt
+CMakeFiles/
+*.dll
+*.exe
+*.pdb
+*.obj
+
+# Yerel veri ve medya onbellegi
+roms/
+cores/
+media/
+saves/
+tmp_dl/
+dist/
+exoncore-*.apk
+exoncore-*.zip
+SHA256SUMS.txt

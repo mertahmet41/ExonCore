@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ExonCore — Konsol Kabuğu Prototipi</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body class="tab-games">
+  <div id="app">
+    <div id="hero-bg" aria-hidden="true">
+      <div class="hero-layer show"></div>
+      <div class="hero-layer"></div>
+    </div>
+
+    <header id="topbar" role="banner"></header>
+    <main id="view" role="main"></main>
+    <footer id="legend" role="contentinfo"></footer>
+  </div>
+
+  <!-- İndirme Kuyruğu Çekmecesi -->
+  <div id="drawer-scrim"></div>
+  <aside id="drawer" aria-label="İndirme Kuyruğu"></aside>
+
+  <!-- Modal Katmanı -->
+  <div id="modal-root"></div>
+
+  <!-- İhtiyaç Anında Çekirdek Hazırlama Katmanı -->
+  <div id="core-prep"></div>
+
+  <!-- Simüle Edilmiş Oyun İçi Konsol Ekranı ve Hızlı Menü -->
+  <div id="game-overlay"></div>
+
+  <!-- İlk Kurulum Sihirbazı (4 Adım) -->
+  <div id="wizard"></div>
+
+  <!-- Sistem Bildirimleri -->
+  <div id="toasts" aria-live="polite"></div>
+
+  <!-- Standart İkonlar (çevrimdışı durumda inline SVG yedeği otomatik devreye girer) -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <!-- file:// uyumlu klasik sıralı betikler (window.ExonCore ad alanı) -->
+  <script src="data.js"></script>
+  <script src="controllers-svg.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

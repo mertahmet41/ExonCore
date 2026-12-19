@@ -1,0 +1,6 @@
+# Bu dosyayi android/key.properties olarak kopyalayip kendi keystore bilgilerinizle doldurun.
+# android/key.properties .gitignore icindedir ve asla GitHub reposuna gonderilmez.
+storePassword=CHANGE_ME
+keyPassword=CHANGE_ME
+keyAlias=exoncore-release
+storeFile=upload-keystore.jks
