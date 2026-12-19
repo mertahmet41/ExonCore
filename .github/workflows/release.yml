@@ -21,12 +21,12 @@ jobs:
           java-version: '17'
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.24.0'
           channel: stable
       - name: Ensure Android runner scaffold, analyze and run tests
         run: |
           flutter create --platforms=android --project-name exoncore --org dev.exoncore .
           rm -rf android/app/src/main/kotlin/dev/exoncore/exoncore
+          rm -f test/widget_test.dart
           flutter pub get
           flutter analyze --no-fatal-infos
           flutter test
@@ -98,12 +98,11 @@ jobs:
 
   build_windows:
     name: Build Windows PC Installer (exoncore-windows-setup.exe)
-    runs-on: windows-latest
+    runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.24.0'
           channel: stable
       - name: Build native C++ libretro bridge DLL
         shell: pwsh

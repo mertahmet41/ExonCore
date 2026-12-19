@@ -76,7 +76,7 @@ class _GamesHomeViewState extends State<GamesHomeView> {
             Container(
               height: 290,
               width: double.infinity,
-              decoration: BoxDecoration(
+              decoration: const BoxDecoration(
                 gradient: LinearGradient(
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
@@ -86,7 +86,7 @@ class _GamesHomeViewState extends State<GamesHomeView> {
                     ExonColors.bg0,
                   ],
                 ),
-                border: const Border(bottom: BorderSide(color: ExonColors.line)),
+                border: Border(bottom: BorderSide(color: ExonColors.line)),
               ),
               child: Stack(
                 children: <Widget>[
