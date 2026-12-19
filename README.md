@@ -1,50 +1,140 @@
 # ExonCore
 
-ExonCore; arka planda moduler C/C++17 FFI libretro cekirdek koprusuyle calisan, arayuzde ise sade konsol kabugu ve Steam kutuphanesi duzenini birlestiren cok platformlu (Android Mobil, Android TV / TV Box ve Windows PC) native emulasyon platformudur.
+[![Release](https://img.shields.io/github/v/release/mertahmet41/ExonCore?style=flat-square&color=3B82F6)](https://github.com/mertahmet41/ExonCore/releases)
+[![Build](https://img.shields.io/github/actions/workflow/status/mertahmet41/ExonCore/release.yml?style=flat-square&label=Release%20CI)](https://github.com/mertahmet41/ExonCore/actions/workflows/release.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-1C2026.svg?style=flat-square)](LICENSE)
 
-## Hedef Paketler (Flavor Yapisi)
+**ExonCore**, arka planda moduler C/C++17 FFI `libretro` cekirdek koprusuyle calisan; arayuzde sade, mat, keskin tipografili bir konsol kabugunu ve Steam kutuphanesi duzeninde indirme/yonetim deneyimini birlestiren cok platformlu native emulasyon platformudur.
 
-Uygulama acilista kullaniciya cihaz/ortam secimi sormaz. Her hedef paket kendi flavor'ina gore sabit davranir:
+Hedef platformlar: **Android Telefon / Tablet**, **Android TV / TV Box** ve **Windows PC (x64)**.
 
-| Paket | Hedef | Ozellikler |
+---
+
+## Tasarim Felsefesi
+
+- **Sade Konsol Dili**: Kullaniciya karmasik emulasyon terimleri (shader pass, frame throttle, BIOS yol labirentleri) yerine dogrudan konsol seviyesinde anlasilir kontroller sunulur.
+- **Sifir Ortam Secimi**: Uygulama acilista kullaniciya cihaz tipi sormaz. Her paket kendi hedef flavor'i icin sabit derlenir ve ilk acilistan itibaren o platformun yerel kurallariyla davranir.
+- **Endustriyel Konsol Estetigi**: Derin grafit/antrasit (`#0D0F12`, `#14171C`), mat koyu yuzeyler (`#1C2026`) ve tek dengeli kobalt vurgu (`#3B82F6`).
+
+---
+
+## Hedef Paketler ve Flavor Matrisi
+
+| Paket | Hedef Platform | Arayuz ve Giris Davranisi |
 | --- | --- | --- |
-| `exoncore-mobile.apk` | Android Telefon / Tablet | Dokunmatik konsol kabugu, oyun sirasinda otomatik cikan ozellestirilebilir sanal kontrolcu katmani (D-Pad, A/B/X/Y, L/R, Menu) |
-| `exoncore-tv.apk` | Android TV / TV Box | Leanback Launcher (`LEANBACK_LAUNCHER`), TV banner, 10-Foot olcek, tam D-Pad kumanda gezintisi (sanal tus kapali) |
-| `exoncore-windows.zip` | Windows PC (x64) | Masaustu konsol kabugu, klavye ve gercek gamepad girisi, native `exon_bridge.dll` libretro FFI koprusu |
+| `exoncore-mobile.apk` | Android Telefon / Tablet | Dokunmatik konsol kabugu; oyun sirasinda otomatik acilan, saydamligi ayarlanabilir sanal kontrolcu katmani (D-Pad, A/B/X/Y, L/R, Menu) + harici Bluetooth/USB gamepad destegi. |
+| `exoncore-tv.apk` | Android TV / TV Box | Leanback Launcher (`LEANBACK_LAUNCHER`), TV banner, 10-Foot buyutulmus tipografi, tam 2B D-Pad kumanda gezintisi. Sanal dokunmatik tuslar kapalidir. |
+| `exoncore-windows.zip` | Windows PC (x64) | Masaustu konsol kabugu, klavye + gercek gamepad girisi, native `exon_bridge.dll` C/C++17 FFI libretro koprusu. |
+| `SHA256SUMS.txt` | Tum Paketler | Her surumdeki tum ikili paketlerin SHA-256 butunluk ozetleri. |
+
+---
+
+## Desteklenen 8 Sistem ve Ihtiyac Aninda Cekirdek (On-Demand Core)
+
+Uygulama ilk kurulumda siskin olmamasi icin cekirdekler moduler tutulur. Bir sistemdeki ilk oyun indirildiginde veya acildiginda ilgili cekirdek otomatik olarak arka planda indirilir ve hazir hale getirilir.
+
+| Sistem | Dizin | Uzantilar | Cekirdek / Motor | Yaklasik Boyut |
+| --- | --- | --- | --- | --- |
+| Atari 2600 / 7800 | `/roms/atari/` | `.a26`, `.a78` | `stella_libretro` | 3.8 MB |
+| NES | `/roms/nes/` | `.nes` | `mesen_libretro` | 4.6 MB |
+| SNES | `/roms/snes/` | `.sfc`, `.smc` | `snes9x_libretro` | 5.2 MB |
+| Game Boy / GBA | `/roms/gba/` | `.gb`, `.gbc`, `.gba` | `mgba_libretro` | 6.1 MB |
+| Sega Genesis | `/roms/genesis/` | `.md`, `.gen`, `.smd` | `genesis_plus_gx_libretro` | 4.9 MB |
+| PlayStation (PS1) | `/roms/ps1/` | `.chd`, `.cue`, `.pbp` | `swanstation_libretro` | 12.4 MB |
+| PSP | `/roms/psp/` | `.iso`, `.cso` | `ppsspp_libretro` (Yuksek Performans 3B) | 38.5 MB |
+| MAME / Arcade | `/roms/arcade/` | `.zip`, `.7z` | `fbneo_libretro` | 21.7 MB |
+
+---
 
 ## Temel Ozellikler
 
-- **Acilis ve Coklu Profiller**: Sade, atlanabilir konsol acilis animasyonu ve "Kim oynuyor?" profil secimi. Her hesabin favorileri, save state klasoru ve oyun bazli oynama suresi ayri saklanir; detay ekraninda hem aktif hesap hem toplam sure gosterilir.
-- **Magaza, Anlik Arama ve Indirme Motoru**: Isim, platform ve etiket bazli anlik arama; HTTP `Range` (Resume) ile baglanti kopunca kaldigi yerden devam eden indirme kuyrugu; MB/sn hiz, ETA, SHA-256 dogrulama ve `/roms/{platform}/` dizinine otomatik yerlestirme.
-- **Ihtiyac Aninda Cekirdek (On-Demand Core)**: 8 sistem (Atari 2600/7800, NES, SNES, GB/GBA, Sega Genesis, PS1, PSP, MAME/Arcade) icin cekirdekler ilk kullanimda otomatik indirilir.
-- **Medya ve Turkce Metadata Boru Hatti**: `/media/{platform}/{game_id}/` altinda kapak, hero, oyun ici video (`preview.mp4`) ve ayri Turkce ceviri onbellegi (`meta_tr.json`).
-- **Kontrolculer**: 5 Oyuncu Gamepad + 2 TV Kumandasi slotu, Modern Gamepad / Klasik Atari-Arcade / TV Kumandasi semalari ve canli tus atama.
-- **Uygulama Ici Guncelleme**: GitHub Releases API uzerinden hedef pakete uygun surumu kontrol eder, `SHA256SUMS.txt` dogrular; Windows'ta indirip kurar ve yeniden baslatir, Android'de sistem paket yukleyicisini tetikler.
+### 1. Acilis ve "Kim Oynuyor?" Coklu Profil Sistemi
+- Atlanabilir, 2.4 saniyelik sade konsol acilis animasyonu.
+- Coklu profil olusturma, duzenleme, silme ve opsiyonel SHA-256 PIN korumasi.
+- Her hesap icin izole favoriler, kontrolcu tercihleri, `/saves/{profile_id}/` save state klasoru ve oyun bazli oynama suresi takibi.
+- Oyun detay ve kutuphane ekranlarinda hem **Bu Hesap (X sa Y dk)** hem de **Toplam Sure** gosterimi.
 
-## Derleme ve Test
+### 2. Magaza, Anlik Arama ve HTTP Range Indirme Motoru
+- D-Pad ve kumandayla erisilebilen anlik arama cubugu (isim, platform, tur, etiket) + hizli siralama/filtre cipleri.
+- Archive.org koleksiyon URL'leri ve JSON katalog kaynaklari icin No-Intro / GoodTools ad temizleme ve otomatik platform eslestirme.
+- HTTP `Range` (Resume) destekli kuyruk motoru: MB/sn hiz, kalan sure (ETA), Duraklat/Devam Et/Iptal, baglanti kopunca kaldigi yerden devam, SHA-256 dogrulama ve ZIP cikarma.
 
+### 3. Medya ve Turkce Metadata Boru Hatti
+Her oyun icin `/media/{platform}/{game_id}/` altinda yerel onbellek tutulur:
+- Kapak (`cover.jpg`), genis Hero (`hero.jpg`) ve sessiz oyun ici video onizlemesi (`preview.mp4`); video yoksa veya cevrimdisiysa akici Hero gorseline duser.
+- Orijinal metadata (`meta.json`) ile karismayan ayri Turkce ceviri onbellegi (`meta_tr.json`); ceviri basarisiz olursa sessizce orijinal metne duser.
+
+### 4. Kontrolculer ve 2B D-Pad Navigasyon
+- **5 Oyuncu Gamepad + 2 TV Kumandasi** slotu.
+- Modern Gamepad, Klasik Atari/Arcade ve TV Kumandasi vektor semalari ve canli tus atama.
+- Tum arayuz `Yon Tuslari`, `Enter`, `Esc` ve `Q / E` (sekme degistirme) ile tam gezilebilir; metin kutusu odaklandiginda navigasyon otomatik kilitlenir.
+
+### 5. Uygulama Ici Otomatik Guncelleme (GitHub Releases)
+- Hedef pakete gore (`exoncore-mobile.apk`, `exoncore-tv.apk`, `exoncore-windows.zip`) en son surumu kontrol eder ve `SHA256SUMS.txt` ile dogrular.
+- Windows'ta paketi indirip kurar ve uygulamayi yeniden baslatir; Android Mobil ve TV'de APK'yi indirip sistem paket yukleyicisini tetikler.
+
+---
+
+## Mimari Genel Bakis
+
+```text
++-------------------------------------------------------------------+
+|  Flutter Konsol Kabugu (Android Mobil / Android TV / Windows PC)  |
+|  Boot -> Profiller -> Kurulum -> Oyunlar / Magaza / Kutuphane     |
++---------------------------------+---------------------------------+
+                                  |
+       +--------------------------+--------------------------+
+       v                          v                          v
++--------------+        +-------------------+       +-----------------+
+| Servisler    |        | Medya & Katalog   |       | Dart:FFI Kopru  |
+| - Profil/PIN |        | - HTTP Range DL   |       | - exon_bridge   |
+| - Onboarding |        | - No-Intro Parser |       |   (.dll / .so)  |
+| - Updater    |        | - TR Ceviri Cache |       | - Libretro API  |
++--------------+        +-------------------+       +-----------------+
+```
+
+Detayli klasor agaci icin [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) dosyasini inceleyin. Onaylanmis etkilesimli tarayici prototipi `mockup/` klasorunde korunmaktadir.
+
+---
+
+## Kurulum ve Yerel Derleme
+
+### Gereksinimler
+- Flutter SDK `>= 3.22.0` (Dart `>= 3.4.0`)
+- Windows native koprusu icin CMake `>= 3.18` ve Visual Studio C++ Build Tools
+- Android derlemesi icin JDK 17 ve Android SDK (API 34)
+
+### Testler
 ```bash
-# Bagimliliklar ve birim testleri
 flutter pub get
 flutter test
+```
 
-# Android Mobile APK
-flutter build apk --release --flavor mobile --dart-define=EXON_TARGET=mobile
+### Android Imzali Release APK Derleme
+1. Keystore olusturun ve `android/key.properties.example` dosyasini `android/key.properties` olarak kopyalayip bilgilerinizi girin:
+   ```bash
+   keytool -genkeypair -v -keystore android/app/upload-keystore.jks \
+     -keyalg RSA -keysize 2048 -validity 10000 -alias exoncore-release
+   ```
+2. Ilgili flavor paketini derleyin:
+   ```bash
+   # Android Telefon / Tablet
+   flutter build apk --release --flavor mobile --dart-define=EXON_TARGET=mobile
 
-# Android TV APK
-flutter build apk --release --flavor tv --dart-define=EXON_TARGET=tv
+   # Android TV / TV Box
+   flutter build apk --release --flavor tv --dart-define=EXON_TARGET=tv
+   ```
 
-# Windows PC + Native C++ libretro FFI koprusu
+### Windows PC Derleme
+```powershell
 cmake -S native/libretro_bridge -B build/exon_bridge
 cmake --build build/exon_bridge --config Release
 flutter build windows --release --dart-define=EXON_TARGET=windows
+Copy-Item build/exon_bridge/Release/exon_bridge.dll build/windows/x64/runner/Release/
 ```
 
-## Mimari Dokumantasyon
-
-Detayli klasor agaci ve dizin kurallari icin [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) dosyasina bakin.
-Onaylanmis etkilesimli tasarim prototipi `mockup/` klasorunde korunmaktadir.
+---
 
 ## Lisans
 
-Bu proje MIT lisansi ile lisanslanmistir. Detaylar icin [LICENSE](LICENSE) dosyasina bakin.
+ExonCore, [MIT Lisansi](LICENSE) ile dagitilmaktadir. Katki kurallari icin [CONTRIBUTING.md](CONTRIBUTING.md) dosyasina goz atabilirsiniz.

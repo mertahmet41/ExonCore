@@ -1,15 +1,26 @@
 # Changelog
 
-Tum onemli degisiklikler bu dosyada Semantik Surumleme (SemVer `vMAJOR.MINOR.PATCH`) standardina gore belgelenir.
+Tum onemli degisiklikler bu dosyada Semantik Surumleme (`vMAJOR.MINOR.PATCH`) standardina gore belgelenir.
 
 ## [0.1.0] - 2026-12-20
 
-### Eklenenler
-- **Flavor Tabanli Cok Platformlu Mimari**: `mobile` (Android telefon/tablet + oyun ici sanal kontrolcu), `tv` (Android TV Leanback launcher + 10-Foot olcek) ve `windows` (PC + `exon_bridge.dll`) hedefleri.
-- **Acilis ve Profil Sistemi**: Sade konsol acilis animasyonu, "Kim oynuyor?" profil secimi, opsiyonel PIN (SHA-256), hesap bazli favoriler, izole save state klasorleri ve hesap/toplam oynama suresi takibi.
+ExonCore'un ilk cok platformlu native surumu.
+
+### Mimari ve Platform Hedefleri
+- **Ortam Secimsiz Build Flavor Sistemi**: `mobile` (Android Telefon/Tablet), `tv` (Android TV / TV Box) ve `windows` (Windows PC x64) hedefleri icin derleme zamaninda sabitlenen `BuildTargetConfig` yapisi.
+- **Android Flavor Yapilandirmasi**: `mobile` icin dokunmatik konsol kabugu ve oyun ici sanal kontrolcu katmani; `tv` icin Leanback Launcher (`LEANBACK_LAUNCHER`), TV banner ve 10-Foot arayuz olcegi.
+- **Gercek Android Release Imzalama**: `android/key.properties` ve GitHub Actions Secrets (`ANDROID_KEYSTORE_BASE64`) destekli RSA-2048 imzali release APK derleme altyapisi.
+- **Native C/C++17 libretro FFI Koprusu**: `exon_bridge.dll` (Windows) ve `libexon_bridge.so` (Android) uzerinden dinamik cekirdek yukleme, video/ses/giris tamponlari ve profil bazli izole Save State destegi.
+
+### Arayuz ve Kullanici Deneyimi
+- **Konsol Acilis Animasyonu ve "Kim Oynuyor?" Profilleri**: 2.4 sn atlanabilir acilis ekrani; coklu hesap ekleme/duzenleme/silme, opsiyonel SHA-256 PIN korumasi, hesap bazli favoriler ve hem "Bu Hesap" hem "Toplam Sure" oynama suresi gosterimi.
 - **Deterministik Kurulum Sihirbazi**: Ortam secimi olmadan 4 adimli (Dil, Dizin/Yazma Yetkisi Kontrolu, Kontrolcu Hazirligi, Katalog URL) state machine.
-- **Magaza, Arama ve Indirme Motoru**: Anlik arama cubugu, platform/siralama/indirilebilirlik filtreleri, No-Intro ROM ad temizleyici, Archive.org & JSON katalog tarayici, HTTP `Range` Resume, SHA-256 dogrulama ve ZIP cikarma.
-- **Medya ve Ceviri Boru Hatti**: `/media/{platform}/{game_id}/` altinda kapak, hero, `preview.mp4` video onizleme ve `meta_tr.json` Turkce ceviri onbellegi.
-- **Native C/C++17 libretro FFI Koprusu**: Dinamik cekirdek yukleme, video/ses/giris tamponlari ve Save State dosya arayuzu.
-- **Kontrolculer**: 5 Gamepad + 2 TV Kumandasi slotu, vektor semalar, canli tus atama ve 2B D-Pad navigasyon.
-- **GitHub Releases CI/CD ve Uygulama Ici Guncelleme**: `exoncore-mobile.apk`, `exoncore-tv.apk`, `exoncore-windows.zip` ve `SHA256SUMS.txt` ureten release workflow ve uygulama ici guncelleme servisi.
+- **Oyunlar ve Steam Tarzi Kutuphane**: Dinamik Hero, sessiz video onizleme (`preview.mp4`) / Hero gorsel dususu, bolunmus kutuphane gorunumu ve acilir Indirme Kuyrugu cekmecesi.
+- **Kontrolculer ve 2B D-Pad Navigasyon**: 5 Oyuncu Gamepad + 2 TV Kumandasi slotu, Modern Gamepad / Klasik Atari-Arcade / TV Kumandasi vektor semalari, canli tus atama ve metin kutusu kilitli `Yon / Enter / Esc / Q-E` navigasyonu.
+- **Oyun Ici Hizli Menu ve Mobil Sanal Kontrolcu**: `Esc` ile acilan Hizli Menu (Devam Et, Hizli Kaydet, Son Kaydi Yukle, Oyundan Cik) ve yalnizca `mobile` flavor'da otomatik gorunen saydamligi ayarlanabilir sanal kontrolcu.
+
+### Servisler, Indirme ve Otomasyon
+- **Magaza, Anlik Arama ve HTTP Range Indirme Motoru**: Isim/platform/tur/etiket bazli anlik arama, Archive.org & JSON katalog tarayici, No-Intro ad temizleyici, HTTP `Range` Resume, MB/sn hiz, ETA, SHA-256 dogrulama ve ZIP cikarma.
+- **Ihtiyac Aninda Cekirdek (On-Demand Core)**: 8 sistem icin moduler cekirdek indirme ve hazirlama servisi.
+- **Medya ve Turkce Metadata Boru Hatti**: `/media/{platform}/{game_id}/` altinda kapak, hero, video onizleme ve orijinal metinden izole `meta_tr.json` Turkce ceviri onbellegi.
+- **GitHub Releases CI/CD ve Uygulama Ici Guncelleme**: Her `v*.*.*` etiketinde `exoncore-mobile.apk`, `exoncore-tv.apk`, `exoncore-windows.zip` ve `SHA256SUMS.txt` ureten otomatik workflow ve uygulama ici guncelleme servisi.
