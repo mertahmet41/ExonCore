@@ -23,11 +23,27 @@ jobs:
         with:
           flutter-version: '3.24.0'
           channel: stable
-      - name: Ensure Android runner scaffold and run tests
+      - name: Ensure Android runner scaffold, analyze and run tests
         run: |
-          flutter create --platforms=android --org dev.exoncore .
+          flutter create --platforms=android --project-name exoncore --org dev.exoncore .
+          rm -rf android/app/src/main/kotlin/dev/exoncore/exoncore
           flutter pub get
+          flutter analyze --no-fatal-infos
           flutter test
+      - name: Build Android arm64-v8a native libretro bridge (.so)
+        run: |
+          NDK_DIR=$(ls -d "$ANDROID_SDK_ROOT"/ndk/* 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -n "$NDK_DIR" ]; then
+            cmake -S native/libretro_bridge -B build/android_bridge \
+              -DCMAKE_TOOLCHAIN_FILE="$NDK_DIR/build/cmake/android.toolchain.cmake" \
+              -DANDROID_ABI=arm64-v8a \
+              -DANDROID_PLATFORM=android-24
+            cmake --build build/android_bridge --config Release
+            mkdir -p android/app/src/main/jniLibs/arm64-v8a
+            cp build/android_bridge/libexon_bridge.so android/app/src/main/jniLibs/arm64-v8a/
+          else
+            echo "Not: Android NDK bulunamadi, JNI bridge atlandi."
+          fi
       - name: Configure Android Release Keystore
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -66,7 +82,7 @@ jobs:
             --dart-define=EXON_GH_OWNER=${{ github.repository_owner }} \
             --dart-define=EXON_GH_REPO=${{ github.event.repository.name }}
           cp build/app/outputs/flutter-apk/app-mobile-release.apk exoncore-mobile.apk
-      - name: Build tv flavor APK
+      - name: Build tv flavor APK (signed)
         run: |
           flutter build apk --release --flavor tv \
             --dart-define=EXON_TARGET=tv \
@@ -81,7 +97,7 @@ jobs:
             exoncore-tv.apk
 
   build_windows:
-    name: Build Windows PC Release
+    name: Build Windows PC Installer (exoncore-windows-setup.exe)
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -94,21 +110,32 @@ jobs:
         run: |
           cmake -S native/libretro_bridge -B build/exon_bridge
           cmake --build build/exon_bridge --config Release
-      - name: Build Flutter Windows release
+      - name: Ensure Windows runner scaffold and build release
         shell: pwsh
         run: |
-          flutter create --platforms=windows --org dev.exoncore .
+          flutter create --platforms=windows --project-name exoncore --org dev.exoncore .
           flutter pub get
           flutter build windows --release `
             --dart-define=EXON_TARGET=windows `
             --dart-define=EXON_GH_OWNER=${{ github.repository_owner }} `
             --dart-define=EXON_GH_REPO=${{ github.event.repository.name }}
           Copy-Item build/exon_bridge/Release/exon_bridge.dll build/windows/x64/runner/Release/
-          Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath exoncore-windows.zip -Force
+      - name: Package Inno Setup Installer (exoncore-windows-setup.exe)
+        shell: pwsh
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+          }
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          & $iscc "windows\installer\exoncore.iss"
+          if (-not (Test-Path "dist\exoncore-windows-setup.exe")) {
+            throw "exoncore-windows-setup.exe uretilemedi."
+          }
       - uses: actions/upload-artifact@v4
         with:
-          name: windows-zip
-          path: exoncore-windows.zip
+          name: windows-installer
+          path: dist/exoncore-windows-setup.exe
 
   publish_release:
     name: Generate SHA256SUMS and Publish GitHub Release
@@ -123,16 +150,16 @@ jobs:
       - name: Generate SHA256SUMS.txt
         working-directory: dist
         run: |
-          sha256sum exoncore-mobile.apk exoncore-tv.apk exoncore-windows.zip > SHA256SUMS.txt
+          sha256sum exoncore-windows-setup.exe exoncore-mobile.apk exoncore-tv.apk > SHA256SUMS.txt
           cat SHA256SUMS.txt
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v0.1.0' }}
-          name: ExonCore ${{ github.ref_type == 'tag' && github.ref_name || 'v0.1.0' }}
-          body_path: docs/RELEASE_NOTES_v0.1.0.md
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v0.1.1' }}
+          name: ExonCore ${{ github.ref_type == 'tag' && github.ref_name || 'v0.1.1' }}
+          body_path: docs/RELEASE_NOTES_v0.1.1.md
           files: |
+            dist/exoncore-windows-setup.exe
             dist/exoncore-mobile.apk
             dist/exoncore-tv.apk
-            dist/exoncore-windows.zip
             dist/SHA256SUMS.txt

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -10,9 +11,10 @@ import '../services/libretro_ffi_service.dart';
 import '../theme/exon_theme.dart';
 
 /// Oyun ici katman:
+/// - C++17 libretro video tamponunu `RawImage` olarak canli cizer
+/// - Klavye/gamepad girislerini port 0'a iletir
 /// - `Esc` ile acilan Hizli Menu (Devam Et, Hizli Kaydet, Son Kaydi Yukle, Oyundan Cik)
 /// - `mobile` flavor'da otomatik cikan ozellestirilebilir sanal kontrolcu katmani
-///   (D-Pad, A/B/X/Y, L/R, Menu); `tv` ve `windows` flavor'larda tamamen kapalidir.
 class InGameOverlay extends StatefulWidget {
   const InGameOverlay({
     super.key,
@@ -38,21 +40,60 @@ class _InGameOverlayState extends State<InGameOverlay> {
   bool _quickMenuOpen = false;
   double _touchOpacity = 0.65;
   Timer? _frameTimer;
+  ui.Image? _frameImage;
+  bool _decoding = false;
   String? _toast;
+
+  static final Map<LogicalKeyboardKey, int> _keyToLibretro =
+      <LogicalKeyboardKey, int>{
+    LogicalKeyboardKey.keyZ: 0, // B
+    LogicalKeyboardKey.keyA: 1, // Y
+    LogicalKeyboardKey.keyV: 2, // SELECT
+    LogicalKeyboardKey.enter: 3, // START
+    LogicalKeyboardKey.keyC: 3, // START
+    LogicalKeyboardKey.arrowUp: 4, // UP
+    LogicalKeyboardKey.arrowDown: 5, // DOWN
+    LogicalKeyboardKey.arrowLeft: 6, // LEFT
+    LogicalKeyboardKey.arrowRight: 7, // RIGHT
+    LogicalKeyboardKey.keyX: 8, // A
+    LogicalKeyboardKey.keyS: 9, // X
+    LogicalKeyboardKey.keyW: 10, // L
+    LogicalKeyboardKey.keyR: 11, // R
+  };
 
   @override
   void initState() {
     super.initState();
     _frameTimer = Timer.periodic(const Duration(milliseconds: 16), (_) {
-      if (!_quickMenuOpen && widget.ffiService.isBridgeAttached) {
-        widget.ffiService.runFrame();
-      }
+      if (_quickMenuOpen || !widget.ffiService.isBridgeAttached) return;
+      widget.ffiService.runFrame();
+      if (_decoding) return;
+      final FrameSnapshot? snap = widget.ffiService.readVideoFrameRgba();
+      if (snap == null) return;
+      _decoding = true;
+      ui.decodeImageFromPixels(
+        snap.rgbaBytes,
+        snap.width,
+        snap.height,
+        ui.PixelFormat.rgba8888,
+        (ui.Image img) {
+          _decoding = false;
+          if (!mounted) {
+            img.dispose();
+            return;
+          }
+          final ui.Image? old = _frameImage;
+          setState(() => _frameImage = img);
+          old?.dispose();
+        },
+      );
     });
   }
 
   @override
   void dispose() {
     _frameTimer?.cancel();
+    _frameImage?.dispose();
     super.dispose();
   }
 
@@ -80,13 +121,24 @@ class _InGameOverlayState extends State<InGameOverlay> {
           setState(() => _quickMenuOpen = !_quickMenuOpen);
           return KeyEventResult.handled;
         }
+        if (!_quickMenuOpen) {
+          final int? btnId = _keyToLibretro[event.logicalKey];
+          if (btnId != null) {
+            final bool pressed = event is KeyDownEvent || event is KeyRepeatEvent;
+            widget.ffiService.setButton(
+              port: 0,
+              buttonId: btnId,
+              pressed: pressed,
+            );
+            return KeyEventResult.handled;
+          }
+        }
         return KeyEventResult.ignored;
       },
       child: Scaffold(
         backgroundColor: Colors.black,
         body: Stack(
           children: <Widget>[
-            // Oyun goruntu sahnesi
             Center(
               child: AspectRatio(
                 aspectRatio: 4 / 3,
@@ -96,44 +148,49 @@ class _InGameOverlayState extends State<InGameOverlay> {
                     border: Border.all(color: ExonColors.line),
                   ),
                   alignment: Alignment.center,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      Text(
-                        spec.shortLabel,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          letterSpacing: 3,
-                          fontWeight: FontWeight.w800,
-                          color: ExonColors.accentText,
+                  child: _frameImage != null
+                      ? RawImage(
+                          image: _frameImage,
+                          fit: BoxFit.contain,
+                          filterQuality: FilterQuality.none,
+                        )
+                      : Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: <Widget>[
+                            Text(
+                              spec.shortLabel,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                letterSpacing: 3,
+                                fontWeight: FontWeight.w800,
+                                color: ExonColors.accentText,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              widget.game.title,
+                              style: const TextStyle(
+                                fontSize: 22,
+                                fontWeight: FontWeight.w800,
+                                color: ExonColors.textPrimary,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              widget.ffiService.isBridgeAttached
+                                  ? 'Native libretro oturumu aktif (60 FPS)'
+                                  : 'Cekirdek koprusu hazirlaniyor...',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: ExonColors.textMuted,
+                              ),
+                            ),
+                          ],
                         ),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        widget.game.title,
-                        style: const TextStyle(
-                          fontSize: 22,
-                          fontWeight: FontWeight.w800,
-                          color: ExonColors.textPrimary,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        widget.ffiService.isBridgeAttached
-                            ? 'Native libretro oturumu aktif (60 FPS)'
-                            : 'Cekirdek koprusu hazirlaninca video buffer bu yuzeye baglanir',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: ExonColors.textMuted,
-                        ),
-                      ),
-                    ],
-                  ),
                 ),
               ),
             ),
 
-            // Yalnizca mobile APK'da otomatik gorunen sanal kontrolcu katmani
             if (widget.targetConfig.enableTouchVirtualControls && !_quickMenuOpen)
               Positioned.fill(
                 child: Opacity(
@@ -151,7 +208,6 @@ class _InGameOverlayState extends State<InGameOverlay> {
                 ),
               ),
 
-            // Ust bilgi / Esc ipucu
             if (!_quickMenuOpen)
               Positioned(
                 top: 18,
@@ -181,7 +237,6 @@ class _InGameOverlayState extends State<InGameOverlay> {
                 ),
               ),
 
-            // Hizli Menu (Quick Menu)
             if (_quickMenuOpen)
               Positioned.fill(
                 child: Container(
@@ -313,7 +368,6 @@ class _MobileVirtualControls extends StatelessWidget {
             Row(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: <Widget>[
-                // Sol D-Pad
                 SizedBox(
                   width: 148,
                   height: 148,
@@ -328,7 +382,6 @@ class _MobileVirtualControls extends StatelessWidget {
                   ),
                 ),
                 const Spacer(),
-                // Sag A/B/X/Y
                 SizedBox(
                   width: 156,
                   height: 156,

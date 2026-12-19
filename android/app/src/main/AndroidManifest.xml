@@ -4,6 +4,8 @@
 
     <application
         android:label="@string/app_name"
+        android:icon="@mipmap/ic_launcher"
+        android:theme="@style/LaunchTheme"
         android:usesCleartextTraffic="false">
         <provider
             android:name="androidx.core.content.FileProvider"

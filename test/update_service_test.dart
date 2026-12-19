@@ -26,7 +26,7 @@ void main() {
     expect(tv.scaleMode, UiScaleMode.tvTenFoot);
     expect(tv.enableTouchVirtualControls, isFalse);
 
-    expect(win.releaseAssetName, 'exoncore-windows.zip');
+    expect(win.releaseAssetName, 'exoncore-windows-setup.exe');
     expect(win.enableTouchVirtualControls, isFalse);
   });
 }

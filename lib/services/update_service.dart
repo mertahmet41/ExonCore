@@ -177,19 +177,10 @@ class UpdateService {
     }
   }
 
-  Future<void> _triggerWindowsSelfUpdate(File zipFile) async {
-    final String exePath = Platform.resolvedExecutable;
-    final String installDir = p.dirname(exePath);
-    final File script = File(p.join(p.dirname(zipFile.path), 'apply_update.ps1'));
-    await script.writeAsString('''
-Start-Sleep -Seconds 2
-Expand-Archive -Path "${zipFile.path}" -DestinationPath "$installDir" -Force
-Start-Process -FilePath "$exePath"
-''', flush: true);
-
+  Future<void> _triggerWindowsSelfUpdate(File installerFile) async {
     await Process.start(
-      'powershell',
-      <String>['-ExecutionPolicy', 'Bypass', '-File', script.path],
+      installerFile.path,
+      <String>['/VERYSILENT', '/NORESTART'],
       mode: ProcessStartMode.detached,
     );
   }

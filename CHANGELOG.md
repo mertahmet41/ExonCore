@@ -2,6 +2,13 @@
 
 Tum onemli degisiklikler bu dosyada Semantik Surumleme (`vMAJOR.MINOR.PATCH`) standardina gore belgelenir.
 
+## [0.1.1] - 2026-12-20
+
+### Eklenenler ve Duzeltmeler
+- **Windows Inno Setup Kurucusu**: `exoncore-windows-setup.exe` kurulum paketi ve uygulama ici sessiz guncelleme (`/VERYSILENT /NORESTART`) akisi.
+- **Canli Libretro Video Tamponu ve Giris**: `exon_get_frame_info` + `exon_get_video_buffer` FFI baglamasi, RGB565/XRGB8888 -> RGBA8888 canli cizim (`RawImage`) ve klavye/dokunmatik port 0 girisi.
+- **Android Native `.so` ve Imzali Release CI**: `--project-name exoncore` scaffold duzeltmesi, `arm64-v8a` `libexon_bridge.so` derleme adimi, `ic_launcher` + `LaunchTheme` manifest tamamlanmasi ve imzali `exoncore-mobile.apk` / `exoncore-tv.apk` uretimi.
+
 ## [0.1.0] - 2026-12-20
 
 ExonCore'un ilk cok platformlu native surumu.

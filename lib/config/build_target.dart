@@ -58,7 +58,7 @@ class BuildTargetConfig {
           scaleMode: UiScaleMode.desktop,
           enableTouchVirtualControls: false,
           dpadPrimaryNavigation: true,
-          releaseAssetName: 'exoncore-windows.zip',
+          releaseAssetName: 'exoncore-windows-setup.exe',
           displayLabel: 'Windows PC',
         );
     }

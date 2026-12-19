@@ -24,7 +24,7 @@ Hedef platformlar: **Android Telefon / Tablet**, **Android TV / TV Box** ve **Wi
 | --- | --- | --- |
 | `exoncore-mobile.apk` | Android Telefon / Tablet | Dokunmatik konsol kabugu; oyun sirasinda otomatik acilan, saydamligi ayarlanabilir sanal kontrolcu katmani (D-Pad, A/B/X/Y, L/R, Menu) + harici Bluetooth/USB gamepad destegi. |
 | `exoncore-tv.apk` | Android TV / TV Box | Leanback Launcher (`LEANBACK_LAUNCHER`), TV banner, 10-Foot buyutulmus tipografi, tam 2B D-Pad kumanda gezintisi. Sanal dokunmatik tuslar kapalidir. |
-| `exoncore-windows.zip` | Windows PC (x64) | Masaustu konsol kabugu, klavye + gercek gamepad girisi, native `exon_bridge.dll` C/C++17 FFI libretro koprusu. |
+| `exoncore-windows-setup.exe` | Windows PC (x64) | Inno Setup kurucusu; masaustu konsol kabugu, klavye + gercek gamepad girisi, native `exon_bridge.dll` C/C++17 FFI libretro koprusu. |
 | `SHA256SUMS.txt` | Tum Paketler | Her surumdeki tum ikili paketlerin SHA-256 butunluk ozetleri. |
 
 ---
@@ -70,7 +70,7 @@ Her oyun icin `/media/{platform}/{game_id}/` altinda yerel onbellek tutulur:
 - Tum arayuz `Yon Tuslari`, `Enter`, `Esc` ve `Q / E` (sekme degistirme) ile tam gezilebilir; metin kutusu odaklandiginda navigasyon otomatik kilitlenir.
 
 ### 5. Uygulama Ici Otomatik Guncelleme (GitHub Releases)
-- Hedef pakete gore (`exoncore-mobile.apk`, `exoncore-tv.apk`, `exoncore-windows.zip`) en son surumu kontrol eder ve `SHA256SUMS.txt` ile dogrular.
+- Hedef pakete gore (`exoncore-mobile.apk`, `exoncore-tv.apk`, `exoncore-windows-setup.exe`) en son surumu kontrol eder ve `SHA256SUMS.txt` ile dogrular.
 - Windows'ta paketi indirip kurar ve uygulamayi yeniden baslatir; Android Mobil ve TV'de APK'yi indirip sistem paket yukleyicisini tetikler.
 
 ---
