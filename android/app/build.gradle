@@ -16,7 +16,16 @@ if (hasReleaseKeystore) {
 
 android {
     namespace = "dev.exoncore.app"
-    compileSdk = 34
+    compileSdk = flutter.compileSdkVersion
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = "17"
+    }
 
     buildFeatures {
         resValues = true
