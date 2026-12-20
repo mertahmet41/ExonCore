@@ -41,7 +41,7 @@ void main() {
   });
 
   test('Turkish diacritics and HTML entity decoding work cleanly', () {
-    final AppStrings tr = AppStrings.forCode('tr');
+    const AppStrings tr = AppStrings('tr');
     expect(tr.tabStore, equals('Mağaza'));
     expect(tr.tabLibrary, equals('Kütüphane'));
     expect(tr.tabControllers, equals('Kontrolcüler'));
@@ -112,39 +112,39 @@ void main() {
     try {
       final File cloneRom = File(p.join(romsDir.path, 'captcommu.zip'))
         ..writeAsBytesSync(<int>[0x50, 0x4B, 0x05, 0x06]);
-      final FbneoDependencyReport missing = FbneoParentResolver.inspect(
+      final FbneoDependencyCheck missing = await FbneoParentResolver.inspect(
         romPath: cloneRom.path,
         systemDir: sysDir,
       );
-      expect(missing.isSatisfied, isFalse);
-      expect(missing.missingFiles, contains('captcomm.zip'));
+      expect(missing.isReady, isFalse);
+      expect(missing.missingRequiredFiles, contains('captcomm.zip'));
 
       // Parent zip eklendiginde dogrulama gecmeli
       File(p.join(romsDir.path, 'captcomm.zip'))
           .writeAsBytesSync(<int>[0x50, 0x4B, 0x05, 0x06]);
-      final FbneoDependencyReport ok = FbneoParentResolver.inspect(
+      final FbneoDependencyCheck ok = await FbneoParentResolver.inspect(
         romPath: cloneRom.path,
         systemDir: sysDir,
       );
-      expect(ok.isSatisfied, isTrue);
+      expect(ok.isReady, isTrue);
 
       // Neo Geo oyunu icin neogeo.zip BIOS kontrolu
       final File neogeoRom = File(p.join(romsDir.path, 'mslug.zip'))
         ..writeAsBytesSync(<int>[0x50, 0x4B, 0x05, 0x06]);
-      final FbneoDependencyReport neoMissing = FbneoParentResolver.inspect(
+      final FbneoDependencyCheck neoMissing = await FbneoParentResolver.inspect(
         romPath: neogeoRom.path,
         systemDir: sysDir,
       );
-      expect(neoMissing.isSatisfied, isFalse);
-      expect(neoMissing.missingFiles, contains('neogeo.zip'));
+      expect(neoMissing.isReady, isFalse);
+      expect(neoMissing.missingRequiredFiles, contains('neogeo.zip'));
 
       File(p.join(sysDir.path, 'neogeo.zip'))
           .writeAsBytesSync(<int>[0x50, 0x4B, 0x05, 0x06]);
-      final FbneoDependencyReport neoOk = FbneoParentResolver.inspect(
+      final FbneoDependencyCheck neoOk = await FbneoParentResolver.inspect(
         romPath: neogeoRom.path,
         systemDir: sysDir,
       );
-      expect(neoOk.isSatisfied, isTrue);
+      expect(neoOk.isReady, isTrue);
     } finally {
       if (tmp.existsSync()) tmp.deleteSync(recursive: true);
     }
