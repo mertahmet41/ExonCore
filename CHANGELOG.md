@@ -2,6 +2,15 @@
 
 Tum onemli degisiklikler bu dosyada Semantik Surumleme (`vMAJOR.MINOR.PATCH`) standardina gore belgelenir.
 
+## [0.1.6] - 2026-12-20
+
+### 1:1 Mockup Uyumu, FBNeo Parent/BIOS Çözümleyici ve Commodore 64 (C64)
+- **Üst Hero Rozetleri (Kompakt Yatay Satır)**: `ExonBadge` içindeki tam genişlik hatası giderildi; `[ARCADE] [Tür • Yıl] [● Çekirdek Hazır]` rozetleri mockup'taki gibi tek yatay satırda metni kadar yer kaplar.
+- **Tam Türkçe Karakter ve HTML Entity Düzeltmesi**: Tüm arayüz ekranlarında eksik Türkçe karakterler (`Mağaza`, `Kütüphane`, `Kontrolcüler`, `Çevrimiçi`, `Yüklü Oyunların`, `Seç / Başlat`, `Sekme Değiştir`, `Çekirdek Hazır`) geri getirildi; `&amp;`, `&quot;`, `&#39;` karakterleri temizlenir.
+- **Archive.org Tapınak İkonu Kaldırıldı & Tekilleştirme**: `archive.org/services/img` kapak URL'si engellendi, eski önbellek temizlenir; tekrarlayan kopyalar (`dino` / `Cadillacs & Dinosaurs Mustafa`) ve yanlış platform sonuçları (`for PC`, `PS2`) filtrelenir.
+- **FBNeo Eksik Parent / BIOS Denetimi**: `FbneoParentResolver` ile klon/Neo Geo/CPS2 oyunları açılmadan önce eksik `captcomm.zip`, `neogeo.zip`, `qsound_hle.zip` bağımlılıkları denetlenir; katalogda varsa otomatik indirilir, yoksa net hata mesajı verilir.
+- **Commodore 64 (C64) Platform Desteği**: `vice_x64_libretro` çekirdeği, `.d64/.t64/.prg/.crt/.tap/.g64/.zip` uzantıları, `/roms/c64/` klasörü ve `Commodore_-_64` kapak/ekran görüntüsü hattı eklendi; CI'da 9/9 gerçek çekirdek doğrulandı.
+
 ## [0.1.5] - 2026-12-20
 
 ### Eklenenler ve Kok Neden Duzeltmeleri

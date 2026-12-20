@@ -145,7 +145,7 @@ class _LibraryViewState extends State<LibraryView> {
                           controller: _searchCtrl,
                           onChanged: (_) => setState(() {}),
                           decoration: const InputDecoration(
-                            hintText: 'Kutuphanede ara',
+                            hintText: 'Kütüphanede ara',
                             prefixIcon: Icon(Icons.search, size: 18),
                             isDense: true,
                           ),
@@ -159,14 +159,14 @@ class _LibraryViewState extends State<LibraryView> {
                           crossAxisSpacing: 6,
                           childAspectRatio: 3.8,
                           children: <Widget>[
-                            _filterTile('Tumu', all.length, _LibFilter.all),
+                            _filterTile('Tümü', all.length, _LibFilter.all),
                             _filterTile(
-                              'Yuklu',
+                              'Yüklü',
                               all.where((GameEntry g) => g.isInstalled).length,
                               _LibFilter.installed,
                             ),
                             _filterTile(
-                              'Indirilen',
+                              'İndirilen',
                               activeQueue.length,
                               _LibFilter.downloading,
                             ),
@@ -205,7 +205,7 @@ class _LibraryViewState extends State<LibraryView> {
                             child: Padding(
                               padding: EdgeInsets.all(20),
                               child: Text(
-                                'Eslesen oyun bulunamadi.',
+                                'Eşleşen oyun bulunamadı.',
                                 style: TextStyle(color: ExonColors.textMuted),
                               ),
                             ),
@@ -229,7 +229,7 @@ class _LibraryViewState extends State<LibraryView> {
                     child: selected == null
                         ? const Center(
                             child: Text(
-                              'Kutuphanenizde goruntulenecek oyun yok.',
+                              'Kütüphanenizde görüntülenecek oyun yok.',
                               style: TextStyle(color: ExonColors.textSecondary),
                             ),
                           )
@@ -341,7 +341,7 @@ class _LibraryViewState extends State<LibraryView> {
                   ),
                   if (g.isInstalled)
                     const Text(
-                      'Yuklu',
+                      'Yüklü',
                       style: TextStyle(fontSize: 11, color: ExonColors.ok),
                     ),
                 ],
@@ -434,8 +434,8 @@ class _LibraryViewState extends State<LibraryView> {
                               final bool ready = s.data ?? false;
                               return ExonStatusPill(
                                 label: ready
-                                    ? 'Cekirdek Hazir'
-                                    : 'Otomatik Indirilecek',
+                                    ? 'Çekirdek Hazır'
+                                    : 'Otomatik İndirilecek',
                                 tone: ready ? PillTone.ok : PillTone.warn,
                               );
                             },
@@ -488,7 +488,7 @@ class _LibraryViewState extends State<LibraryView> {
                     ),
                     icon: const Icon(Icons.downloading, size: 18),
                     label: Text(
-                      'Indiriliyor (%${(dl.progress * 100).round()})',
+                      'İndiriliyor (%${(dl.progress * 100).round()})',
                     ),
                   )
                 else
@@ -501,10 +501,10 @@ class _LibraryViewState extends State<LibraryView> {
                       foregroundColor: ExonColors.bg0,
                     ),
                     icon: const Icon(Icons.download, size: 18),
-                    label: const Text('Yukle'),
+                    label: const Text('Yükle'),
                   ),
                 _ActionStat('BU HESAP', formatPlayDuration(accountSec)),
-                _ActionStat('TOPLAM SURE', formatPlayDuration(totalSec)),
+                _ActionStat('TOPLAM SÜRE', formatPlayDuration(totalSec)),
                 _ActionStat('BOYUT', _fmtSize(g.sizeBytes)),
                 OutlinedButton.icon(
                   onPressed: () => widget.profileService.toggleFavorite(g.id),
@@ -537,7 +537,7 @@ class _LibraryViewState extends State<LibraryView> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
                         const Text(
-                          'OYUN BILGISI',
+                          'OYUN BİLGİSİ',
                           style: TextStyle(
                             fontSize: 11,
                             letterSpacing: 1.6,
@@ -551,8 +551,8 @@ class _LibraryViewState extends State<LibraryView> {
                           runSpacing: 14,
                           children: <Widget>[
                             _ActionStat('PLATFORM', spec.name),
-                            _ActionStat('CEKIRDEK', spec.coreDisplayName),
-                            _ActionStat('TUR / YIL', '${g.genre} • ${g.year}'),
+                            _ActionStat('ÇEKİRDEK', spec.coreDisplayName),
+                            _ActionStat('TÜR / YIL', '${g.genre} • ${g.year}'),
                             _ActionStat('KAYNAK', g.developer),
                           ],
                         ),
@@ -602,7 +602,7 @@ class _LibraryViewState extends State<LibraryView> {
                         ),
                         const SizedBox(height: 10),
                         Text(
-                          'Hesap: ${activeProfile?.displayName ?? 'Varsayilan'} — Save state dosyalari bu hesaba ozel izole klasorde saklanir.',
+                          'Hesap: ${activeProfile?.displayName ?? 'Varsayılan'} — Save state dosyaları bu hesaba özel izole klasörde saklanır.',
                           style: const TextStyle(
                             fontSize: 12.5,
                             color: ExonColors.textSecondary,
@@ -618,7 +618,7 @@ class _LibraryViewState extends State<LibraryView> {
                             border: Border.all(color: ExonColors.line),
                           ),
                           child: const Text(
-                            'Oyun icindeyken Esc > Hizli Kaydet (Slot 1) ile anlik kayit alabilirsiniz.',
+                            'Oyun içindeyken Esc > Hızlı Kaydet (Slot 1) ile anlık kayıt alabilirsiniz.',
                             style: TextStyle(
                               fontSize: 12.5,
                               color: ExonColors.textMuted,
@@ -722,7 +722,7 @@ class _LibDownloadStrip extends StatelessWidget {
           const Spacer(),
           OutlinedButton(
             onPressed: onOpenDrawer,
-            child: Text('Kuyrugu Ac ($queueCount)'),
+            child: Text('Kuyruğu Aç ($queueCount)'),
           ),
         ],
       ),

@@ -77,6 +77,7 @@ class MediaMetadataService {
   static const Map<ExonPlatform, String> _libretroThumbRepos =
       <ExonPlatform, String>{
     ExonPlatform.atari: 'Atari_-_2600',
+    ExonPlatform.c64: 'Commodore_-_64',
     ExonPlatform.nes: 'Nintendo_-_Nintendo_Entertainment_System',
     ExonPlatform.snes: 'Nintendo_-_Super_Nintendo_Entertainment_System',
     ExonPlatform.gba: 'Nintendo_-_Game_Boy_Advance',
@@ -93,7 +94,10 @@ class MediaMetadataService {
 
   static List<String> _candidateBoxartUrls(GameEntry game) {
     final List<String> urls = <String>[];
-    if (game.coverUrl != null && game.coverUrl!.isNotEmpty) {
+    // Archive.org tapinak/sutun varsayilan ikonu ASLA kapak olarak kullanilmaz
+    if (game.coverUrl != null &&
+        game.coverUrl!.isNotEmpty &&
+        !game.coverUrl!.contains('archive.org/services/img')) {
       urls.add(game.coverUrl!);
     }
     final String? repo = _libretroThumbRepos[game.platform];

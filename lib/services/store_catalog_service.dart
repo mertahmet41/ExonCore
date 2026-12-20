@@ -187,6 +187,13 @@ class StoreCatalogService extends ChangeNotifier {
     final bool isArchiveFile = lower.endsWith('.zip') || lower.endsWith('.7z');
     if (isArchiveFile || byExt != null) {
       final String ctx = '${contextUrl.toLowerCase()} $lower';
+      if (ctx.contains('c64') ||
+          ctx.contains('commodore 64') ||
+          ctx.contains('commodore_64') ||
+          ctx.contains('commodore%2064') ||
+          ctx.contains('commodore-64')) {
+        return ExonPlatform.c64;
+      }
       if (ctx.contains('atari') || ctx.contains('2600') || ctx.contains('7800')) {
         return ExonPlatform.atari;
       }
@@ -244,6 +251,68 @@ class StoreCatalogService extends ChangeNotifier {
     return null;
   }
 
+  /// Yanlis platform sonuclarini (PC, PS2, Windows, Switch vb.) eler.
+  static bool isUnsupportedPlatformNoise(String text) {
+    final String t = text.toLowerCase();
+    return t.contains('for pc') ||
+        t.contains('(pc)') ||
+        t.contains('pc version') ||
+        t.contains('windows') ||
+        t.contains('ms-dos') ||
+        t.contains('ps2') ||
+        t.contains('playstation 2') ||
+        t.contains('xbox') ||
+        t.contains('nintendo switch') ||
+        t.contains('android apk');
+  }
+
+  /// HTML entity (&amp;, &quot;, &#39;, &nbsp; vb.) ve etiketleri temizler.
+  static String decodeHtmlEntities(String input) {
+    return input
+        .replaceAll(RegExp(r'<[^>]+>'), ' ')
+        .replaceAll('&amp;', '&')
+        .replaceAll('&quot;', '"')
+        .replaceAll('&#39;', "'")
+        .replaceAll('&apos;', "'")
+        .replaceAll('&lt;', '<')
+        .replaceAll('&gt;', '>')
+        .replaceAll('&nbsp;', ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+  }
+
+  /// Ayni oyunun tekrarlayan kopyalarini (orn. dino / Cadillacs & Dinosaurs /
+  /// Cadillacs & Dinosaurs Mustafa) tekillestirir; yuklu olan kopya onceliklidir.
+  static String canonicalTitleKey(String title) {
+    final String clean = decodeHtmlEntities(title)
+        .toLowerCase()
+        .replaceAll('&', 'and')
+        .replaceAll(RegExp(r'\bmustafa\b'), '')
+        .replaceAll(RegExp(r'[^a-z0-9]+'), '');
+    return clean;
+  }
+
+  void _deduplicateGames() {
+    final Map<String, GameEntry> bestByKey = <String, GameEntry>{};
+    for (final GameEntry g in _games) {
+      if (isUnsupportedPlatformNoise('${g.title} ${g.fileName}')) continue;
+      final String key = '${g.platform.name}:${canonicalTitleKey(g.title)}';
+      final GameEntry? prev = bestByKey[key];
+      if (prev == null) {
+        bestByKey[key] = g;
+      } else if (!prev.isInstalled && g.isInstalled) {
+        bestByKey[key] = g;
+      } else if (prev.isInstalled == g.isInstalled &&
+          g.localRomPath != null &&
+          prev.localRomPath == null) {
+        bestByKey[key] = g;
+      }
+    }
+    _games
+      ..clear()
+      ..addAll(bestByKey.values);
+  }
+
   /// Diskteki kayitli kaynaklari, katalog oyunlarini ve yerel /roms/{platform}/ dosyalarini yukler.
   Future<void> loadPersisted() async {
     _sources.clear();
@@ -271,31 +340,50 @@ class StoreCatalogService extends ChangeNotifier {
             (ExonPlatform e) => e.name == m['platform'],
             orElse: () => ExonPlatform.nes,
           );
+          final String? rawCoverUrl = m['coverUrl'] as String?;
+          final bool hadArchiveTemple = rawCoverUrl != null &&
+              rawCoverUrl.toLowerCase().contains('archive.org/services/img');
+          GameMediaCache loadedMedia = m['media'] is Map<String, dynamic>
+              ? GameMediaCache.fromJson(m['media'] as Map<String, dynamic>)
+              : const GameMediaCache();
+          if (hadArchiveTemple) {
+            // Eski surumden kalma Archive.org tapinak ikonu onbellegini temizle
+            if (loadedMedia.localCoverPath != null) {
+              try {
+                final File oldCover = File(loadedMedia.localCoverPath!);
+                if (await oldCover.exists()) await oldCover.delete();
+              } catch (_) {}
+            }
+            loadedMedia = GameMediaCache(
+              localHeroPath: loadedMedia.localHeroPath,
+              localVideoPath: loadedMedia.localVideoPath,
+              translatedDescriptionTr: loadedMedia.translatedDescriptionTr,
+            );
+          }
           _games.add(
             GameEntry(
               id: m['id'] as String,
-              title: m['title'] as String,
+              title: decodeHtmlEntities(m['title'] as String),
               platform: plat,
-              genre: m['genre'] as String? ?? 'Klasik',
+              genre: decodeHtmlEntities(m['genre'] as String? ?? 'Klasik'),
               year: (m['year'] as num?)?.toInt() ?? 1990,
               sizeBytes: (m['sizeBytes'] as num?)?.toInt() ?? 0,
               fileName: m['fileName'] as String? ?? '',
-              originalDescription: m['originalDescription'] as String? ?? '',
-              developer: m['developer'] as String? ?? 'Bilinmiyor',
+              originalDescription:
+                  decodeHtmlEntities(m['originalDescription'] as String? ?? ''),
+              developer: decodeHtmlEntities(m['developer'] as String? ?? 'Bilinmiyor'),
               tags: ((m['tags'] as List<dynamic>?) ?? <dynamic>[])
                   .map((dynamic e) => e.toString())
                   .toList(),
               popularity: (m['popularity'] as num?)?.toInt() ?? 70,
               downloadUrl: m['downloadUrl'] as String?,
               expectedSha256: m['expectedSha256'] as String?,
-              coverUrl: m['coverUrl'] as String?,
+              coverUrl: hadArchiveTemple ? null : rawCoverUrl,
               heroUrl: m['heroUrl'] as String?,
               previewVideoUrl: m['previewVideoUrl'] as String?,
               localRomPath: m['localRomPath'] as String?,
               isInstalled: (m['isInstalled'] as bool?) ?? false,
-              media: m['media'] is Map<String, dynamic>
-                  ? GameMediaCache.fromJson(m['media'] as Map<String, dynamic>)
-                  : const GameMediaCache(),
+              media: loadedMedia,
             ),
           );
         }
@@ -303,6 +391,7 @@ class StoreCatalogService extends ChangeNotifier {
     }
 
     await scanLocalRoms();
+    _deduplicateGames();
     notifyListeners();
   }
 
@@ -566,30 +655,38 @@ class StoreCatalogService extends ChangeNotifier {
     final String identifier = _archiveIdentifier(sourceUri);
     final Map<String, dynamic> meta =
         (decoded['metadata'] as Map<String, dynamic>?) ?? <String, dynamic>{};
-    final String metaDesc = _stripHtml(_asText(meta['description']));
-    final String metaCreator = _asText(meta['creator']);
+    final String metaTitle = decodeHtmlEntities(_asText(meta['title']));
+    final String metaDesc = decodeHtmlEntities(_asText(meta['description']));
+    if (isUnsupportedPlatformNoise('$metaTitle $metaDesc')) return 0;
+    final String metaCreator = decodeHtmlEntities(_asText(meta['creator']));
     final int? metaYear = _extractYear(_asText(meta['date'])) ??
         _extractYear(_asText(meta['year']));
-    final List<String> metaSubjects = _asStringList(meta['subject']);
+    final List<String> metaSubjects = _asStringList(meta['subject'])
+        .map(decodeHtmlEntities)
+        .toList();
     final String metaGenre =
         metaSubjects.isNotEmpty ? metaSubjects.first : 'Klasik';
-    final String archiveCover = 'https://archive.org/services/img/$identifier';
 
     final List<dynamic> files =
         (decoded['files'] as List<dynamic>?) ?? <dynamic>[];
     for (final dynamic f in files) {
       if (f is! Map<String, dynamic>) continue;
       final String name = (f['name'] as String?) ?? '';
-      if (name.isEmpty) continue;
+      if (name.isEmpty || isUnsupportedPlatformNoise(name)) continue;
       final ExonPlatform? plat = forcedPlatform ??
           detectPlatformSmart(name, contextUrl: '${sourceUri.toString()} $metaDesc');
       if (plat == null) continue;
       final PlatformSpec spec = PlatformCatalog.byPlatform(plat);
-      final String title = cleanRomTitle(name);
+      final String title = decodeHtmlEntities(cleanRomTitle(name));
       if (title.isEmpty) continue;
 
       final String id = _buildGameId(spec.dirName, title);
-      if (_games.any((GameEntry g) => g.id == id)) continue;
+      final String canonKey = '${plat.name}:${canonicalTitleKey(title)}';
+      if (_games.any((GameEntry g) =>
+          g.id == id ||
+          '${g.platform.name}:${canonicalTitleKey(g.title)}' == canonKey)) {
+        continue;
+      }
 
       final int size = int.tryParse('${f['size'] ?? 0}') ?? 0;
       final String encodedPath = name
@@ -607,17 +704,16 @@ class StoreCatalogService extends ChangeNotifier {
           fileName: p.basename(name),
           originalDescription: metaDesc.isNotEmpty
               ? metaDesc
-              : '${sourceUri.host} kaynagindan otomatik eslestirildi. Hedef: /roms/${spec.dirName}/',
+              : '${sourceUri.host} kaynağından eşleştirildi. Hedef: /roms/${spec.dirName}/',
           developer: metaCreator.isNotEmpty ? metaCreator : sourceUri.host,
           downloadUrl: 'https://archive.org/download/$identifier/$encodedPath',
-          coverUrl: archiveCover,
           tags: <String>[spec.shortLabel, 'Archive.org', ...metaSubjects.take(3)],
           popularity: 72 + (added % 22),
         ),
       );
       added++;
       if (added <= 12) {
-        _log('ESLESTI  $title  [${spec.shortLabel}] -> /roms/${spec.dirName}/', 'ok');
+        _log('EŞLEŞTİ  $title  [${spec.shortLabel}] -> /roms/${spec.dirName}/', 'ok');
       }
     }
     return added;
@@ -639,13 +735,6 @@ class StoreCatalogService extends ChangeNotifier {
           .toList();
     }
     return const <String>[];
-  }
-
-  static String _stripHtml(String html) {
-    return html
-        .replaceAll(RegExp(r'<[^>]+>'), ' ')
-        .replaceAll(RegExp(r'\s+'), ' ')
-        .trim();
   }
 
   int _parseCustomJson(List<dynamic> list, ExonPlatform? forcedPlatform) {

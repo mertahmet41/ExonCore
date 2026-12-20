@@ -132,7 +132,7 @@ class ExonStatusPill extends StatelessWidget {
   }
 }
 
-/// Mockup `.badge` ve `.badge.soft` rozeti.
+/// Mockup `.badge` ve `.badge.soft` rozeti — yalnizca kendi metni kadar genislik kaplar.
 class ExonBadge extends StatelessWidget {
   const ExonBadge({super.key, required this.label, this.soft = false});
   final String label;
@@ -142,21 +142,25 @@ class ExonBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       height: 25,
-      padding: const EdgeInsets.symmetric(horizontal: 9),
-      alignment: Alignment.center,
+      padding: const EdgeInsets.symmetric(horizontal: 10),
       decoration: BoxDecoration(
         color: const Color(0xB30D0F12),
         borderRadius: BorderRadius.circular(4),
         border: Border.all(color: ExonColors.line2),
       ),
-      child: Text(
-        soft ? label : label.toUpperCase(),
-        style: TextStyle(
-          fontSize: 11,
-          fontWeight: soft ? FontWeight.w500 : FontWeight.w700,
-          letterSpacing: soft ? 0.1 : 1.1,
-          color: soft ? ExonColors.textSecondary : ExonColors.textPrimary,
-        ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Text(
+            soft ? label : label.toUpperCase(),
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: soft ? FontWeight.w500 : FontWeight.w700,
+              letterSpacing: soft ? 0.1 : 1.1,
+              color: soft ? ExonColors.textSecondary : ExonColors.textPrimary,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -193,6 +197,7 @@ class ExonKbdChip extends StatelessWidget {
 double _hueForGame(String id, ExonPlatform platform) {
   const Map<ExonPlatform, double> base = <ExonPlatform, double>{
     ExonPlatform.atari: 24,
+    ExonPlatform.c64: 222,
     ExonPlatform.nes: 6,
     ExonPlatform.snes: 205,
     ExonPlatform.gba: 150,

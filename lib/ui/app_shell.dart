@@ -15,6 +15,7 @@ import '../services/app_settings_service.dart';
 import '../services/controller_service.dart';
 import '../services/core_manager.dart';
 import '../services/download_manager.dart';
+import '../services/fbneo_parent_resolver.dart';
 import '../services/libretro_ffi_service.dart';
 import '../services/media_metadata_service.dart';
 import '../services/onboarding_machine.dart';
@@ -226,24 +227,61 @@ class _ExonAppShellState extends State<ExonAppShell> {
     } else if (!widget.ffiService.attachBridge()) {
       error = widget.ffiService.lastError;
     } else {
-      widget.ffiService.setDirectories(
-        systemDir: sysDir.path,
-        saveDir: saveDir.path,
-      );
-      final int coreRc = widget.ffiService.loadCore(coreFile.path);
-      if (coreRc != 0) {
-        error =
-            'Cekirdek yuklenemedi (kod $coreRc): ${widget.ffiService.lastError}';
-      } else {
-        final int gameRc = widget.ffiService.loadGame(game.localRomPath!);
-        if (gameRc != 0) {
-          widget.ffiService.stopSession();
-          final String detail = widget.ffiService.lastError;
-          if (game.platform == ExonPlatform.arcade) {
+      // FBNeo (Arcade) klon romset'leri icin eksik parent / BIOS on kontrolu
+      if (game.platform == ExonPlatform.arcade) {
+        final FbneoDependencyCheck dep = await FbneoParentResolver.inspect(
+          romPath: game.localRomPath!,
+          systemDir: sysDir,
+        );
+        if (!dep.isReady) {
+          // Ekli katalog kaynaklarinda eksik parent/BIOS varsa otomatik indirmeyi dene
+          for (final String reqFile in dep.missingRequiredFiles) {
+            final GameEntry? match = widget.catalogService.allGames
+                .cast<GameEntry?>()
+                .firstWhere(
+                  (GameEntry? g) =>
+                      g != null &&
+                      g.fileName.toLowerCase() == reqFile.toLowerCase() &&
+                      g.isDownloadable,
+                  orElse: () => null,
+                );
+            if (match != null) {
+              await widget.downloadManager.enqueueGame(match);
+              await widget.downloadManager.waitForCompletion(match.id);
+            }
+          }
+          final FbneoDependencyCheck recheck = await FbneoParentResolver.inspect(
+            romPath: game.localRomPath!,
+            systemDir: sysDir,
+          );
+          if (!recheck.isReady) {
             error =
-                'FBNeo bu romseti taniyamadi: $detail\n\nOneri: Arcade oyunlari orijinal FBNeo/MAME kisa romset adinda (.zip) olmalidir; NeoGeo oyunlari icin neogeo.zip dosyasi /cores/system/ klasorunde bulunmalidir.';
-          } else {
-            error = 'Oyun acilamadi (kod $gameRc): $detail';
+                'Bu Arcade (FBNeo) oyunu için gerekli ana romset veya BIOS dosyası eksik: ${recheck.missingRequiredFiles.join(', ')}.\n\n'
+                'Çözüm: Non-Merged (bağımsız) romset kullanın veya eksik dosyaları /roms/arcade/ ya da /cores/system/ klasörüne ekleyin.';
+          }
+        }
+      }
+
+      if (error == null) {
+        widget.ffiService.setDirectories(
+          systemDir: sysDir.path,
+          saveDir: saveDir.path,
+        );
+        final int coreRc = widget.ffiService.loadCore(coreFile.path);
+        if (coreRc != 0) {
+          error =
+              'Çekirdek yüklenemedi (kod $coreRc): ${widget.ffiService.lastError}';
+        } else {
+          final int gameRc = widget.ffiService.loadGame(game.localRomPath!);
+          if (gameRc != 0) {
+            widget.ffiService.stopSession();
+            final String detail = widget.ffiService.lastError;
+            if (game.platform == ExonPlatform.arcade) {
+              error =
+                  'FBNeo bu romseti açamadı: $detail\n\nÖneri: Non-Merged FBNeo/MAME kısa romset (.zip) kullanın; NeoGeo oyunları için neogeo.zip dosyası /cores/system/ klasöründe bulunmalıdır.';
+            } else {
+              error = 'Oyun açılamadı (kod $gameRc): $detail';
+            }
           }
         }
       }
@@ -374,7 +412,16 @@ class _ExonAppShellState extends State<ExonAppShell> {
                 Column(
                   children: <Widget>[
                     _buildTopBar(context, active, strings),
-                    Expanded(child: _buildTabBody(context, lang, strings)),
+                    Expanded(
+                      child: AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 220),
+                        switchInCurve: Curves.easeOutCubic,
+                        child: KeyedSubtree(
+                          key: ValueKey<int>(_tabIndex),
+                          child: _buildTabBody(context, lang, strings),
+                        ),
+                      ),
+                    ),
                     _buildLegendBar(strings),
                   ],
                 ),
@@ -477,7 +524,7 @@ class _ExonAppShellState extends State<ExonAppShell> {
                 onTap: () => _openSettings(SettingsSection.updates),
                 borderRadius: BorderRadius.circular(999),
                 child: ExonStatusPill(
-                  label: 'Guncelleme ${_availableUpdate!.latestTag}',
+                  label: 'Güncelleme ${_availableUpdate!.latestTag}',
                   tone: PillTone.ok,
                 ),
               ),
@@ -670,7 +717,7 @@ class _ExonAppShellState extends State<ExonAppShell> {
       ),
       child: Row(
         children: <Widget>[
-          const ExonKbdChip(label: 'Yon Tuslari'),
+          ExonKbdChip(label: strings.legendArrows),
           const SizedBox(width: 6),
           Text(strings.legendNavigate,
               style: const TextStyle(

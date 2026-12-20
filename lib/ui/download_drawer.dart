@@ -33,7 +33,7 @@ class DownloadDrawerSheet extends StatelessWidget {
               Row(
                 children: <Widget>[
                   const Text(
-                    'Indirme Kuyrugu',
+                    'İndirme Kuyruğu',
                     style: TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.w800,
@@ -42,7 +42,7 @@ class DownloadDrawerSheet extends StatelessWidget {
                   ),
                   const SizedBox(width: 12),
                   Text(
-                    '${tasks.length} oge',
+                    '${tasks.length} öğe',
                     style: const TextStyle(color: ExonColors.textMuted),
                   ),
                   const Spacer(),
@@ -115,7 +115,7 @@ class DownloadDrawerSheet extends StatelessWidget {
                                             downloadManager.resume(t.id),
                                       ),
                                     IconButton(
-                                      tooltip: 'Kuyruktan Kaldir',
+                                      tooltip: 'Kuyruktan Kaldır',
                                       icon: const Icon(Icons.close, size: 18),
                                       onPressed: () =>
                                           downloadManager.cancel(t.id),
@@ -166,19 +166,19 @@ class DownloadDrawerSheet extends StatelessWidget {
             t.eta != null ? ' • Kalan: ${t.eta!.inSeconds} sn' : '';
         return '%$pct • ${t.speedMbPerSec.toStringAsFixed(1)} MB/sn$eta';
       case DownloadStatus.paused:
-        return 'Duraklatildi (%$pct)';
+        return 'Duraklatıldı (%$pct)';
       case DownloadStatus.waitingNetwork:
-        return 'Baglanti bekleniyor (%$pct)';
+        return 'Bağlantı bekleniyor (%$pct)';
       case DownloadStatus.verifying:
-        return 'Dogrulaniyor...';
+        return 'Doğrulanıyor...';
       case DownloadStatus.extracting:
-        return 'Cikariliyor...';
+        return 'Çıkarılıyor...';
       case DownloadStatus.completed:
-        return 'Tamamlandi';
+        return 'Tamamlandı';
       case DownloadStatus.failed:
         return 'Hata';
       case DownloadStatus.queued:
-        return 'Sirada';
+        return 'Sırada';
     }
   }
 }

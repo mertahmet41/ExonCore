@@ -70,14 +70,14 @@ class _ProfileSelectScreenState extends State<ProfileSelectScreen> {
                   if (valid && ctx.mounted) {
                     Navigator.of(ctx).pop(true);
                   } else {
-                    setDlg(() => error = 'Hatali PIN.');
+                    setDlg(() => error = 'Hatalı PIN.');
                   }
                 },
               ),
               actions: <Widget>[
                 TextButton(
                   onPressed: () => Navigator.of(ctx).pop(false),
-                  child: const Text('Vazgec'),
+                  child: const Text('Vazgeç'),
                 ),
                 ElevatedButton(
                   onPressed: () async {
@@ -86,10 +86,10 @@ class _ProfileSelectScreenState extends State<ProfileSelectScreen> {
                     if (valid && ctx.mounted) {
                       Navigator.of(ctx).pop(true);
                     } else {
-                      setDlg(() => error = 'Hatali PIN.');
+                      setDlg(() => error = 'Hatalı PIN.');
                     }
                   },
-                  child: const Text('Giris'),
+                  child: const Text('Giriş'),
                 ),
               ],
             );
@@ -134,8 +134,8 @@ class _ProfileSelectScreenState extends State<ProfileSelectScreen> {
                       controller: nameCtrl,
                       autofocus: true,
                       decoration: const InputDecoration(
-                        labelText: 'Kullanici Adi',
-                        hintText: 'Orn. Ahmet',
+                        labelText: 'Kullanıcı Adı',
+                        hintText: 'Örn. Ahmet',
                       ),
                     ),
                     const SizedBox(height: 14),
@@ -175,7 +175,7 @@ class _ProfileSelectScreenState extends State<ProfileSelectScreen> {
                     TextField(
                       controller: photoCtrl,
                       decoration: InputDecoration(
-                        labelText: 'Profil Fotografi Dosya Yolu (Opsiyonel)',
+                        labelText: 'Profil Fotoğrafı Dosya Yolu (Opsiyonel)',
                         hintText: 'C:\\Users\\...\\avatar.png',
                         suffixIcon: photoCtrl.text.isNotEmpty
                             ? IconButton(
@@ -193,7 +193,7 @@ class _ProfileSelectScreenState extends State<ProfileSelectScreen> {
                       maxLength: 6,
                       decoration: InputDecoration(
                         labelText: existing?.hasPin == true
-                            ? 'Yeni PIN (Degistirmek icin)'
+                            ? 'Yeni PIN (Değiştirmek için)'
                             : 'Opsiyonel PIN',
                       ),
                     ),
@@ -203,7 +203,7 @@ class _ProfileSelectScreenState extends State<ProfileSelectScreen> {
                         contentPadding: EdgeInsets.zero,
                         value: clearPin,
                         title: const Text(
-                          'Mevcut PIN korumasini kaldir',
+                          'Mevcut PIN korumasını kaldır',
                           style: TextStyle(fontSize: 12.5),
                         ),
                         onChanged: (bool? v) =>
@@ -224,7 +224,7 @@ class _ProfileSelectScreenState extends State<ProfileSelectScreen> {
                   ),
                 TextButton(
                   onPressed: () => Navigator.of(ctx).pop(),
-                  child: const Text('Vazgec'),
+                  child: const Text('Vazgeç'),
                 ),
                 ElevatedButton(
                   onPressed: () async {

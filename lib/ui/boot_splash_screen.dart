@@ -34,7 +34,7 @@ class _BootSplashScreenState extends State<BootSplashScreen>
     with SingleTickerProviderStateMixin {
   late final AnimationController _pulseCtrl;
   double _progress = 0.0;
-  String _statusText = 'Sistem baslatiliyor...';
+  String _statusText = 'Sistem başlatılıyor...';
   String? _errorText;
   bool _done = false;
 
@@ -66,7 +66,7 @@ class _BootSplashScreenState extends State<BootSplashScreen>
         await task.run();
       } catch (e) {
         if (!mounted) return;
-        setState(() => _errorText = 'Baslatma uyarisi (${task.label}): $e');
+        setState(() => _errorText = 'Başlatma uyarısı (${task.label}): $e');
       }
       if (!mounted) return;
       setState(() => _progress = (i + 1) / total);
@@ -74,7 +74,7 @@ class _BootSplashScreenState extends State<BootSplashScreen>
 
     if (!mounted || _done) return;
     setState(() {
-      _statusText = 'Hazir';
+      _statusText = 'Hazır';
       _progress = 1.0;
       _done = true;
     });

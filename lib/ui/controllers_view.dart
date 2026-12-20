@@ -241,7 +241,7 @@ class _ControllersViewState extends State<ControllersView> {
                             )
                           else
                             const ExonStatusPill(
-                              label: 'TV Kumandasi (D-Pad) Modu',
+                              label: 'TV Kumandası (D-Pad) Modu',
                               tone: PillTone.accent,
                             ),
                           const SizedBox(width: 10),
@@ -252,7 +252,7 @@ class _ControllersViewState extends State<ControllersView> {
                                   .resetSlotDefaults(slot.id);
                             },
                             icon: const Icon(Icons.restart_alt, size: 16),
-                            label: const Text('Sifirla'),
+                            label: const Text('Sıfırla'),
                           ),
                         ],
                       ),
@@ -281,16 +281,16 @@ class _ControllersViewState extends State<ControllersView> {
                                           slot.mode ==
                                                   ControllerLayoutMode
                                                       .classicArcade
-                                              ? 'ATARI KOLU / ARCADE SEMASI'
+                                              ? 'ATARI KOLU / ARCADE ŞEMASI'
                                               : slot.mode ==
                                                       ControllerLayoutMode
                                                           .keyboardPc
-                                                  ? 'PC KLAVYE SEMASI (WASD + J/K/U/I)'
+                                                  ? 'PC KLAVYE ŞEMASI (WASD + J/K/U/I)'
                                                   : slot.mode ==
                                                           ControllerLayoutMode
                                                               .tvRemoteDpad
-                                                      ? 'TV KUMANDASI SEMASI'
-                                                      : 'MODERN GAMEPAD SEMASI',
+                                                      ? 'TV KUMANDASI ŞEMASI'
+                                                      : 'MODERN GAMEPAD ŞEMASI',
                                           style: const TextStyle(
                                             fontSize: 11,
                                             letterSpacing: 1.5,
@@ -300,8 +300,8 @@ class _ControllersViewState extends State<ControllersView> {
                                         ),
                                         ExonStatusPill(
                                           label: _assigningBtnId != null
-                                              ? 'Tus Bekleniyor'
-                                              : 'Canli Test Hazir',
+                                              ? 'Tuş Bekleniyor'
+                                              : 'Canlı Test Hazır',
                                           tone: _assigningBtnId != null
                                               ? PillTone.accent
                                               : PillTone.ok,
@@ -333,10 +333,10 @@ class _ControllersViewState extends State<ControllersView> {
                                       ),
                                       child: Text(
                                         _assigningBtnId != null
-                                            ? 'Yeni tus bekleniyor — klavyeden atamak istediginiz tusa basin (Iptal: Esc)'
+                                            ? 'Yeni tuş bekleniyor — klavyeden atamak istediğiniz tuşa basın (İptal: Esc)'
                                             : _lastHitKey != null
-                                                ? 'Algilanan tus: $_lastHitKey -> $_lastHitBtnId (Degisiklikler otomatik kaydedilir ve emulatore uygulanir)'
-                                                : 'Sagdaki listeden bir fonksiyona tiklayip tusa basin; degisiklikler aninda emulatore kaydedilir.',
+                                                ? 'Algılanan tuş: $_lastHitKey -> $_lastHitBtnId (Değişiklikler otomatik kaydedilir ve emülatöre uygulanır)'
+                                                : 'Sağdaki listeden bir fonksiyona tıklayıp tuşa basın; değişiklikler anında emülatöre kaydedilir.',
                                         style: const TextStyle(
                                           fontSize: 12.5,
                                           color: ExonColors.textSecondary,
@@ -445,7 +445,7 @@ class _ControllersViewState extends State<ControllersView> {
                                               ),
                                               child: Text(
                                                 assigning
-                                                    ? 'Tus Bekleniyor...'
+                                                    ? 'Tuş Bekleniyor...'
                                                     : bound,
                                                 style: TextStyle(
                                                   fontFamily: 'monospace',
@@ -539,7 +539,7 @@ class _ControllersViewState extends State<ControllersView> {
                           : s.mode == ControllerLayoutMode.keyboardPc
                               ? 'Klavye (PC)'
                               : s.mode == ControllerLayoutMode.tvRemoteDpad
-                                  ? 'TV Kumandasi'
+                                  ? 'TV Kumandası'
                                   : 'Modern Gamepad',
                       style: const TextStyle(
                         fontSize: 11,
@@ -551,7 +551,7 @@ class _ControllersViewState extends State<ControllersView> {
               ),
               ExonStatusPill(
                 label: s.status == ControllerSlotStatus.connected
-                    ? 'Bagli'
+                    ? 'Bağlı'
                     : 'Beklemede',
                 tone: s.status == ControllerSlotStatus.connected
                     ? PillTone.ok

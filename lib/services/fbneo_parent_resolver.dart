@@ -1,0 +1,89 @@
+import 'dart:io';
+
+import 'package:path/path.dart' as p;
+
+/// FBNeo (Arcade) klon romset'leri icin parent ve BIOS dosya bagimliliklarini
+/// kontrol eder; eksikse acikca listeler veya ekli kaynaklardan otomatik bulur.
+class FbneoDependencyCheck {
+  const FbneoDependencyCheck({
+    required this.missingRequiredFiles,
+    this.isClone = false,
+    this.parentFileName,
+  });
+
+  final List<String> missingRequiredFiles;
+  final bool isClone;
+  final String? parentFileName;
+
+  bool get isReady => missingRequiredFiles.isEmpty;
+}
+
+abstract final class FbneoParentResolver {
+  static const Map<String, List<String>> _prefixRequirements =
+      <String, List<String>>{
+    'captcomm': <String>['captcomm.zip'],
+    'dino': <String>['dino.zip'],
+    'punisher': <String>['punisher.zip'],
+    'wof': <String>['wof.zip'],
+    'knights': <String>['knights.zip'],
+    'ffight': <String>['ffight.zip'],
+    'sf2': <String>['sf2.zip'],
+    'mslug': <String>['neogeo.zip'],
+    'kof': <String>['neogeo.zip'],
+    'samsho': <String>['neogeo.zip'],
+    'garou': <String>['neogeo.zip'],
+    'fatfury': <String>['neogeo.zip'],
+    'aof': <String>['neogeo.zip'],
+    'lastblad': <String>['neogeo.zip'],
+    'pulstar': <String>['neogeo.zip'],
+    'blazstar': <String>['neogeo.zip'],
+    'sfa': <String>['qsound_hle.zip'],
+    'mvsc': <String>['qsound_hle.zip'],
+    'xmvsf': <String>['qsound_hle.zip'],
+    'avsp': <String>['qsound_hle.zip'],
+  };
+
+  /// Verilen arcade `.zip` romset'i icin ayni klasorde veya `/cores/system/`
+  /// dizininde olmasi gereken parent/BIOS dosyalarini kontrol eder.
+  static Future<FbneoDependencyCheck> inspect({
+    required String romPath,
+    required Directory systemDir,
+  }) async {
+    final String base = p.basenameWithoutExtension(romPath).toLowerCase();
+    final Directory romDir = File(romPath).parent;
+    final List<String> missing = <String>[];
+    bool isClone = false;
+    String? parentFile;
+
+    for (final MapEntry<String, List<String>> entry
+        in _prefixRequirements.entries) {
+      final String prefix = entry.key;
+      if (base == prefix || base.startsWith(prefix)) {
+        for (final String req in entry.value) {
+          final String reqBase = p.basenameWithoutExtension(req).toLowerCase();
+          if (reqBase == base) continue; // Kendisi zaten parent romset
+          if (reqBase == prefix && base != prefix) {
+            isClone = true;
+            parentFile = req;
+          }
+          final bool inRomDir = await File(p.join(romDir.path, req)).exists();
+          final bool inSysDir =
+              await File(p.join(systemDir.path, req)).exists();
+          // qsound_hle.zip yerine qsound.zip varsa da kabul et
+          final bool qsoundAlt = req == 'qsound_hle.zip' &&
+              (await File(p.join(romDir.path, 'qsound.zip')).exists() ||
+                  await File(p.join(systemDir.path, 'qsound.zip')).exists());
+          if (!inRomDir && !inSysDir && !qsoundAlt) {
+            missing.add(req);
+          }
+        }
+      }
+    }
+
+    return FbneoDependencyCheck(
+      missingRequiredFiles: missing.toSet().toList(),
+      isClone: isClone,
+      parentFileName: parentFile,
+    );
+  }
+}

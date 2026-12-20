@@ -115,8 +115,8 @@ class _GamesHomeViewState extends State<GamesHomeView> {
                                 final bool ready = s.data ?? false;
                                 return ExonStatusPill(
                                   label: ready
-                                      ? 'Cekirdek Hazir'
-                                      : 'Otomatik Indirilecek',
+                                      ? 'Çekirdek Hazır'
+                                      : 'Otomatik İndirilecek',
                                   tone: ready ? PillTone.ok : PillTone.warn,
                                 );
                               },
@@ -188,7 +188,7 @@ class _GamesHomeViewState extends State<GamesHomeView> {
                                 ),
                                 icon: const Icon(Icons.downloading, size: 18),
                                 label: Text(
-                                  'Indiriliyor (%${(dl.progress * 100).round()})',
+                                  'İndiriliyor (%${(dl.progress * 100).round()})',
                                 ),
                               )
                             else
@@ -202,7 +202,7 @@ class _GamesHomeViewState extends State<GamesHomeView> {
                                   foregroundColor: ExonColors.bg0,
                                 ),
                                 icon: const Icon(Icons.download, size: 18),
-                                label: const Text('Yukle'),
+                                label: const Text('Yükle'),
                               ),
                             OutlinedButton(
                               onPressed: () => widget.profileService
@@ -222,7 +222,7 @@ class _GamesHomeViewState extends State<GamesHomeView> {
                                   widget.onOpenInLibrary(heroGame.id),
                               icon: const Icon(Icons.library_books_outlined,
                                   size: 18),
-                              label: const Text('Kutuphanede Goster'),
+                              label: const Text('Kütüphanede Göster'),
                             ),
                           ],
                         ),
@@ -317,7 +317,7 @@ class _GamesHomeViewState extends State<GamesHomeView> {
     final List<GameEntry> installed =
         all.where((GameEntry g) => g.isInstalled).toList();
     if (installed.isNotEmpty) {
-      out.add(_HomeRow('Yuklu Oyunlarin', installed));
+      out.add(_HomeRow('Yüklü Oyunların', installed));
     }
     final List<GameEntry> favs = all
         .where((GameEntry g) => profile?.gameStats[g.id]?.isFavorite == true)
@@ -328,10 +328,11 @@ class _GamesHomeViewState extends State<GamesHomeView> {
     final List<GameEntry> arcade = all
         .where((GameEntry g) =>
             g.platform == ExonPlatform.arcade ||
-            g.platform == ExonPlatform.atari)
+            g.platform == ExonPlatform.atari ||
+            g.platform == ExonPlatform.c64)
         .toList();
     if (arcade.isNotEmpty) {
-      out.add(_HomeRow('Arcade ve Atari Klasikleri', arcade));
+      out.add(_HomeRow('Arcade, Atari ve C64 Klasikleri', arcade));
     }
     out.add(_HomeRow('Eklenen Kaynaklardaki Oyunlar', all));
     return out;
@@ -538,7 +539,7 @@ class _EmptyHomeState extends StatelessWidget {
             const ExonLogoMark(size: 44),
             const SizedBox(height: 18),
             const Text(
-              'Henuz ROM Kaynagi Eklenmedi',
+              'Henüz ROM Kaynağı Eklenmedi',
               style: TextStyle(
                 fontSize: 22,
                 fontWeight: FontWeight.w800,
@@ -547,7 +548,7 @@ class _EmptyHomeState extends StatelessWidget {
             ),
             const SizedBox(height: 10),
             const Text(
-              'Ayarlar > ROM Kaynaklari bolumunden bir ROM indirme sitesi, Archive.org koleksiyonu veya JSON katalog URL adresi ekleyin. Eklediginiz kaynaklardaki oyunlar dogrudan Magaza aramasinda ve burada gorunecektir.',
+              'Ayarlar > ROM Kaynakları bölümünden bir ROM indirme sitesi, Archive.org koleksiyonu veya JSON katalog URL adresi ekleyin. Eklediğiniz kaynaklardaki oyunlar doğrudan Mağaza aramasında ve burada görünecektir.',
               textAlign: TextAlign.center,
               style: TextStyle(color: ExonColors.textSecondary, height: 1.55),
             ),
@@ -555,7 +556,7 @@ class _EmptyHomeState extends StatelessWidget {
             ElevatedButton.icon(
               onPressed: onOpenSourcesSettings,
               icon: const Icon(Icons.link, size: 18),
-              label: const Text('Ayarlar > ROM Kaynagi Ekle'),
+              label: const Text('Ayarlar > ROM Kaynağı Ekle'),
             ),
           ],
         ),

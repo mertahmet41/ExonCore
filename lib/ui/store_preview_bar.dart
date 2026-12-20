@@ -122,8 +122,8 @@ class _StoreViewState extends State<StoreView> {
                             ),
                     icon: const Icon(Icons.travel_explore, size: 18),
                     label: Text(widget.catalogService.isScanning
-                        ? 'Araniyor...'
-                        : 'Cevrimici Ara'),
+                        ? 'Aranıyor...'
+                        : 'Çevrimiçi Ara'),
                   ),
                   const SizedBox(width: 10),
                   OutlinedButton.icon(
@@ -152,7 +152,7 @@ class _StoreViewState extends State<StoreView> {
                       ),
                     ),
                     _StoreChip(
-                      label: 'Tumu',
+                      label: 'Tümü',
                       count: all.length,
                       selected: q.platform == null,
                       onTap: () => widget.catalogService
@@ -190,13 +190,13 @@ class _StoreViewState extends State<StoreView> {
                       ),
                     ),
                     _StoreChip(
-                      label: 'En Populer',
+                      label: 'En Popüler',
                       selected: q.sortBy == StoreSortBy.popularity,
                       onTap: () => widget.catalogService
                           .updateQuery(q.copyWith(sortBy: StoreSortBy.popularity)),
                     ),
                     _StoreChip(
-                      label: 'Yil',
+                      label: 'Yıl',
                       selected: q.sortBy == StoreSortBy.newestYear,
                       onTap: () => widget.catalogService
                           .updateQuery(q.copyWith(sortBy: StoreSortBy.newestYear)),
@@ -209,7 +209,7 @@ class _StoreViewState extends State<StoreView> {
                     ),
                     const SizedBox(width: 8),
                     _StoreChip(
-                      label: 'Sadece Indirilebilir',
+                      label: 'Sadece İndirilebilir',
                       selected: q.onlyDownloadable,
                       onTap: () => widget.catalogService.updateQuery(
                         q.copyWith(onlyDownloadable: !q.onlyDownloadable),
@@ -220,8 +220,8 @@ class _StoreViewState extends State<StoreView> {
               ),
               const SizedBox(height: 14),
               Text(
-                '${games.length} OYUN • $activeSources ETKIN KAYNAK'
-                '${games.length > visible.length ? ' (ILK ${visible.length} GOSTERILIYOR — ARAMA ILE DARALTIN)' : ''}',
+                '${games.length} OYUN • $activeSources ETKİN KAYNAK'
+                '${games.length > visible.length ? ' (İLK ${visible.length} GÖSTERİLİYOR — ARAMA İLE DARALTIN)' : ''}',
                 style: const TextStyle(
                   fontSize: 11,
                   letterSpacing: 1.6,
@@ -237,7 +237,7 @@ class _StoreViewState extends State<StoreView> {
                           mainAxisSize: MainAxisSize.min,
                           children: <Widget>[
                             const Text(
-                              'Sonuc bulunamadi',
+                              'Sonuç bulunamadı',
                               style: TextStyle(
                                 fontSize: 18,
                                 fontWeight: FontWeight.w700,
@@ -246,7 +246,7 @@ class _StoreViewState extends State<StoreView> {
                             ),
                             const SizedBox(height: 8),
                             const Text(
-                              'Arama terimini veya filtreleri degistirin.',
+                              'Arama terimini veya filtreleri değiştirin.',
                               style: TextStyle(color: ExonColors.textSecondary),
                             ),
                             if (q.hasActiveFilters) ...<Widget>[
@@ -256,7 +256,7 @@ class _StoreViewState extends State<StoreView> {
                                   _searchCtrl.clear();
                                   widget.catalogService.resetFilters();
                                 },
-                                child: const Text('Filtreleri Sifirla'),
+                                child: const Text('Filtreleri Sıfırla'),
                               ),
                             ],
                           ],
@@ -409,15 +409,15 @@ class _StoreVitrinCardState extends State<_StoreVitrinCard> {
 
     Color ctaColor = ExonColors.accentText;
     IconData ctaIcon = Icons.download;
-    String ctaText = 'Indir ve Yukle';
+    String ctaText = 'İndir ve Yükle';
     if (widget.game.isInstalled) {
       ctaColor = ExonColors.ok;
       ctaIcon = Icons.play_arrow;
-      ctaText = 'Yuklu • Oyna';
+      ctaText = 'Yüklü • Oyna';
     } else if (activeDl) {
       ctaColor = ExonColors.warn;
       ctaIcon = Icons.downloading;
-      ctaText = 'Indiriliyor (%${(t.progress * 100).round()})';
+      ctaText = 'İndiriliyor (%${(t.progress * 100).round()})';
     }
 
     return MouseRegion(

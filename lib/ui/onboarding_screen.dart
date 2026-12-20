@@ -150,11 +150,11 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             const Text('ADIM 1 / 4',
                 style: TextStyle(color: ExonColors.accentText, fontSize: 12)),
             const SizedBox(height: 8),
-            Text('Hos Geldiniz ve Dil Secimi',
+            Text('Hoş Geldiniz ve Dil Seçimi',
                 style: Theme.of(context).textTheme.headlineMedium),
             const SizedBox(height: 10),
             Text(
-              'Bu paket ${widget.targetConfig.displayLabel} icin yapilandirildi. Arayuz dilini secin; oyun aciklamalari Turkce seciliyse otomatik cevrilir.',
+              'Bu paket ${widget.targetConfig.displayLabel} için yapılandırıldı. Arayüz dilini seçin; oyun açıklamaları Türkçe seçiliyse otomatik çevrilir.',
               style: const TextStyle(color: ExonColors.textSecondary),
             ),
             const SizedBox(height: 22),
@@ -162,7 +162,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               spacing: 12,
               children: <Widget>[
                 ChoiceChip(
-                  label: const Text('Turkce'),
+                  label: const Text('Türkçe'),
                   selected: st.languageCode == 'tr',
                   onSelected: (_) => widget.machine.setLanguage('tr'),
                 ),
@@ -183,11 +183,11 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             const Text('ADIM 2 / 4',
                 style: TextStyle(color: ExonColors.accentText, fontSize: 12)),
             const SizedBox(height: 8),
-            Text('Dizin ve Yazma Yetkisi Kontrolu',
+            Text('Dizin ve Yazma Yetkisi Kontrolü',
                 style: Theme.of(context).textTheme.headlineMedium),
             const SizedBox(height: 12),
             Text(
-              'ROM, cekirdek, medya onbellegi ve hesap bazli kayit dizini:\n${widget.storageRootPath}',
+              'ROM, çekirdek, medya önbelleği ve hesap bazlı kayıt dizini:\n${widget.storageRootPath}',
               style: const TextStyle(color: ExonColors.textSecondary),
             ),
             const SizedBox(height: 20),
@@ -200,8 +200,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 const SizedBox(width: 10),
                 Text(
                   st.storageVerified
-                      ? 'Yazma ve okuma yetkisi dogrulandi.'
-                      : 'Dizin yetkisi dogrulanamadi.',
+                      ? 'Yazma ve okuma yetkisi doğrulandı.'
+                      : 'Dizin yetkisi doğrulanamadı.',
                   style: const TextStyle(color: ExonColors.textPrimary),
                 ),
                 const SizedBox(width: 16),
@@ -222,13 +222,13 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             const Text('ADIM 3 / 4',
                 style: TextStyle(color: ExonColors.accentText, fontSize: 12)),
             const SizedBox(height: 8),
-            Text('Kontrolcu ve Giris Hazirligi',
+            Text('Kontrolcü ve Giriş Hazırlığı',
                 style: Theme.of(context).textTheme.headlineMedium),
             const SizedBox(height: 12),
             Text(
               widget.targetConfig.enableTouchVirtualControls
-                  ? 'Dokunmatik oyun ici sanal kontrolcu katmani etkin. Ayrica 5 Bluetooth/USB oyun koluna kadar Kontrolculer sekmesinden esleme yapabilirsiniz.'
-                  : '5 Gamepad + 2 TV Kumandasi slotu hazir. Bagli kollar otomatik algilanir; Kontrolculer sekmesinden canli tus atamasi yapabilirsiniz.',
+                  ? 'Dokunmatik oyun içi sanal kontrolcü katmanı etkin. Ayrıca 5 Bluetooth/USB oyun koluna kadar Kontrolcüler sekmesinden eşleme yapabilirsiniz.'
+                  : '5 Gamepad + 2 TV Kumandası slotu hazır. Bağlı kollar otomatik algılanır; Kontrolcüler sekmesinden canlı tuş ataması yapabilirsiniz.',
               style: const TextStyle(color: ExonColors.textSecondary),
             ),
           ],
@@ -242,7 +242,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             const Text('ADIM 4 / 4',
                 style: TextStyle(color: ExonColors.accentText, fontSize: 12)),
             const SizedBox(height: 8),
-            Text('Ilk ROM Kaynagi / Katalog URL (Opsiyonel)',
+            Text('İlk ROM Kaynağı / Katalog URL (Opsiyonel)',
                 style: Theme.of(context).textTheme.headlineMedium),
             const SizedBox(height: 16),
             TextField(

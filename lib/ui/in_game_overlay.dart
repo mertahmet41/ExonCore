@@ -163,9 +163,9 @@ class _InGameOverlayState extends State<InGameOverlay> {
       case GameAspectRatio.original4x3:
         return 'Orijinal (4:3)';
       case GameAspectRatio.wide16x9:
-        return 'Genis (16:9)';
+        return 'Geniş (16:9)';
       case GameAspectRatio.fillScreen:
-        return 'Ekrana Sigdir';
+        return 'Ekrana Sığdır';
     }
   }
 
@@ -174,7 +174,7 @@ class _InGameOverlayState extends State<InGameOverlay> {
       case GameVideoFilter.sharpPixel:
         return 'Keskin Piksel';
       case GameVideoFilter.smoothBilinear:
-        return 'Yumusatilmis';
+        return 'Yumuşatılmış';
       case GameVideoFilter.crtScanlines:
         return 'Klasik CRT';
     }
@@ -205,7 +205,7 @@ class _InGameOverlayState extends State<InGameOverlay> {
                     Icon(Icons.error_outline, color: ExonColors.err, size: 24),
                     SizedBox(width: 10),
                     Text(
-                      'Oyun Baslatilamadi',
+                      'Oyun Başlatılamadı',
                       style: TextStyle(
                         fontSize: 20,
                         fontWeight: FontWeight.w800,
@@ -228,7 +228,7 @@ class _InGameOverlayState extends State<InGameOverlay> {
                   alignment: Alignment.centerRight,
                   child: ElevatedButton(
                     onPressed: _exitSession,
-                    child: const Text('Kutuphaneye Don'),
+                    child: const Text('Kütüphaneye Dön'),
                   ),
                 ),
               ],
@@ -330,7 +330,7 @@ class _InGameOverlayState extends State<InGameOverlay> {
                   right: 20,
                   child: OutlinedButton(
                     onPressed: () => setState(() => _quickMenuOpen = true),
-                    child: const Text('Menu (Esc)'),
+                    child: const Text('Menü (Esc)'),
                   ),
                 ),
               if (_toast != null)
@@ -390,7 +390,7 @@ class _InGameOverlayState extends State<InGameOverlay> {
                                 .saveStateToFile(widget.saveStatePath);
                             _showNotice(
                               rc == 0
-                                  ? 'Hizli kayit alindi (Slot 1)'
+                                  ? 'Hızlı kayıt alındı (Slot 1)'
                                   : widget.ffiService.lastError,
                             );
                           }),
@@ -399,25 +399,25 @@ class _InGameOverlayState extends State<InGameOverlay> {
                                 .loadStateFromFile(widget.saveStatePath);
                             _showNotice(
                               rc == 0
-                                  ? 'Kayit yuklendi'
+                                  ? 'Kayıt yüklendi'
                                   : widget.ffiService.lastError,
                             );
                           }),
                           const Divider(height: 22),
                           _qmButton(
-                            'En-Boy Orani',
+                            'En-Boy Oranı',
                             _aspectLabel(st.aspectRatio),
                             _cycleAspect,
                           ),
                           _qmButton(
-                            'Goruntu Filtresi',
+                            'Görüntü Filtresi',
                             _filterLabel(st.videoFilter),
                             _cycleFilter,
                           ),
                           if (widget.targetConfig.enableTouchVirtualControls) ...<Widget>[
                             const SizedBox(height: 10),
                             const Text(
-                              'Sanal Kontrolcu Saydamligi',
+                              'Sanal Kontrolcü Saydamlığı',
                               style: TextStyle(
                                 fontSize: 12,
                                 color: ExonColors.textSecondary,

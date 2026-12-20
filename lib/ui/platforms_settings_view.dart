@@ -51,7 +51,7 @@ class _PlatformsViewState extends State<PlatformsView> {
               ),
               const SizedBox(height: 6),
               const Text(
-                'Sistem cekirdekleri ihtiyac aninda indirilir. Bir platformdaki ilk oyununuzu actiginizda gerekli bilesen otomatik hazirlanir.',
+                'Sistem çekirdekleri ihtiyaç anında indirilir. Bir platformdaki ilk oyununuzu açtığınızda gerekli bileşen otomatik hazırlanır.',
                 style: TextStyle(color: ExonColors.textSecondary),
               ),
               const SizedBox(height: 22),
@@ -111,8 +111,8 @@ class _PlatformsViewState extends State<PlatformsView> {
                                         ),
                                         const SizedBox(height: 8),
                                         _pcRow(
-                                          'Kutuphanede',
-                                          '$count oyun • $installedCount yuklu',
+                                          'Kütüphanede',
+                                          '$count oyun • $installedCount yüklü',
                                         ),
                                         const SizedBox(height: 6),
                                         Row(
@@ -120,7 +120,7 @@ class _PlatformsViewState extends State<PlatformsView> {
                                               MainAxisAlignment.spaceBetween,
                                           children: <Widget>[
                                             const Text(
-                                              'Sistem Cekirdegi',
+                                              'Sistem Çekirdeği',
                                               style: TextStyle(
                                                 fontSize: 12,
                                                 color: ExonColors.textSecondary,
@@ -128,8 +128,8 @@ class _PlatformsViewState extends State<PlatformsView> {
                                             ),
                                             ExonStatusPill(
                                               label: coreReady
-                                                  ? 'Cekirdek Hazir'
-                                                  : 'Otomatik Iner',
+                                                  ? 'Çekirdek Hazır'
+                                                  : 'Otomatik İner',
                                               tone: coreReady
                                                   ? PillTone.ok
                                                   : PillTone.warn,
@@ -138,7 +138,7 @@ class _PlatformsViewState extends State<PlatformsView> {
                                         ),
                                         const Spacer(),
                                         _pcRow(
-                                          'Bilesen Boyutu',
+                                          'Bileşen Boyutu',
                                           '${spec.coreSizeMb.toStringAsFixed(1)} MB',
                                         ),
                                       ],
@@ -261,7 +261,7 @@ class _SettingsViewState extends State<SettingsView> {
       setState(() {
         _statusErr = false;
         _statusMsg =
-            '$added oyun basariyla tarandi ve Magaza aramasina eklendi.';
+            '$added oyun başarıyla tarandı ve Mağaza aramasına eklendi.';
       });
     } catch (e) {
       setState(() {
@@ -285,7 +285,7 @@ class _SettingsViewState extends State<SettingsView> {
     setState(() {
       _installingUpdate = true;
       _updateProgress = 0;
-      _updateProgressText = 'Indirme baslatiliyor...';
+      _updateProgressText = 'İndirme başlatılıyor...';
     });
     try {
       await widget.updateService.downloadAndInstall(
@@ -301,7 +301,7 @@ class _SettingsViewState extends State<SettingsView> {
       );
     } catch (e) {
       if (mounted) {
-        setState(() => _updateProgressText = 'Guncelleme hatasi: $e');
+        setState(() => _updateProgressText = 'Güncelleme hatası: $e');
       }
     } finally {
       if (mounted) setState(() => _installingUpdate = false);
@@ -421,7 +421,7 @@ class _SettingsViewState extends State<SettingsView> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         const Text(
-          'ROM Kaynaklari ve Katalog URL Sistemi',
+          'ROM Kaynakları ve Katalog URL Sistemi',
           style: TextStyle(
             fontSize: 24,
             fontWeight: FontWeight.w800,
@@ -430,12 +430,12 @@ class _SettingsViewState extends State<SettingsView> {
         ),
         const SizedBox(height: 6),
         const Text(
-          'ROM indirme sitesi / HTML dizin linki, Archive.org koleksiyon URL adresi veya JSON katalog linki girin. Eklenen tum kaynaklar dogrudan Magaza aramasinda cikar ve tek tikla indirilir.',
+          'ROM indirme sitesi / HTML dizin linki, Archive.org koleksiyon URL adresi veya JSON katalog linki girin. Eklenen tüm kaynaklar doğrudan Mağaza aramasında çıkar ve tek tıkla indirilir.',
           style: TextStyle(color: ExonColors.textSecondary, height: 1.5),
         ),
         const SizedBox(height: 22),
         const Text(
-          'YENI KAYNAK EKLE',
+          'YENİ KAYNAK EKLE',
           style: TextStyle(
             fontSize: 11,
             letterSpacing: 1.6,
@@ -494,7 +494,7 @@ class _SettingsViewState extends State<SettingsView> {
             ElevatedButton.icon(
               onPressed: scanning ? null : () => _importUrl(),
               icon: Icon(scanning ? Icons.hourglass_top : Icons.add, size: 18),
-              label: Text(scanning ? 'Taraniyor...' : 'Ekle ve Tara'),
+              label: Text(scanning ? 'Taranıyor...' : 'Ekle ve Tara'),
             ),
           ],
         ),
@@ -515,14 +515,14 @@ class _SettingsViewState extends State<SettingsView> {
                 OutlinedButton.icon(
                   onPressed: widget.onGoToStore,
                   icon: const Icon(Icons.search, size: 16),
-                  label: const Text('Magazada Ara'),
+                  label: const Text('Mağazada Ara'),
                 ),
             ],
           ),
         ],
         const SizedBox(height: 22),
         const Text(
-          'TARAMA GUNLUGU',
+          'TARAMA GÜNLÜĞÜ',
           style: TextStyle(
             fontSize: 11,
             letterSpacing: 1.6,
@@ -542,7 +542,7 @@ class _SettingsViewState extends State<SettingsView> {
           ),
           child: logs.isEmpty
               ? const Text(
-                  'Bir ROM kaynagi URL adresi girip "Ekle ve Tara" butonuna basin. Desteklenen bicimler: HTML dizin listeleri, Archive.org koleksiyonlari ve JSON kataloglar.',
+                  'Bir ROM kaynağı URL adresi girip "Ekle ve Tara" butonuna basın. Desteklenen biçimler: HTML dizin listeleri, Archive.org koleksiyonları ve JSON kataloglar.',
                   style: TextStyle(
                     fontFamily: 'monospace',
                     fontSize: 12,
@@ -585,7 +585,7 @@ class _SettingsViewState extends State<SettingsView> {
         const SizedBox(height: 10),
         if (sources.isEmpty)
           const Text(
-            'Henuz kayitli kaynak yok.',
+            'Henüz kayıtlı kaynak yok.',
             style: TextStyle(color: ExonColors.textMuted),
           )
         else
@@ -645,7 +645,7 @@ class _SettingsViewState extends State<SettingsView> {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          '${src.gameCount} oyun eslestirildi',
+                          '${src.gameCount} oyun eşleştirildi',
                           style: const TextStyle(
                             fontSize: 11.5,
                             color: ExonColors.textSecondary,
@@ -660,7 +660,7 @@ class _SettingsViewState extends State<SettingsView> {
                   ),
                   const SizedBox(width: 8),
                   IconButton(
-                    tooltip: 'Kaynagi Sil',
+                    tooltip: 'Kaynağı Sil',
                     icon: const Icon(Icons.delete_outline,
                         color: ExonColors.textSecondary),
                     onPressed: () => widget.catalogService.removeSource(src.id),
@@ -677,7 +677,7 @@ class _SettingsViewState extends State<SettingsView> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         const Text(
-          'Sistem Cekirdekleri',
+          'Sistem Çekirdekleri',
           style: TextStyle(
             fontSize: 24,
             fontWeight: FontWeight.w800,
@@ -686,7 +686,7 @@ class _SettingsViewState extends State<SettingsView> {
         ),
         const SizedBox(height: 6),
         const Text(
-          'Cekirdekler ihtiyac aninda indirilir; isterseniz buradan onceden indirip kaldirabilirsiniz.',
+          'Çekirdekler ihtiyaç anında indirilir; isterseniz buradan önceden indirip kaldırabilirsiniz.',
           style: TextStyle(color: ExonColors.textSecondary),
         ),
         const SizedBox(height: 20),
@@ -740,7 +740,7 @@ class _SettingsViewState extends State<SettingsView> {
                             ),
                           ),
                           ExonStatusPill(
-                            label: ready ? 'Cekirdek Hazir' : 'Otomatik Iner',
+                            label: ready ? 'Çekirdek Hazır' : 'Otomatik İner',
                             tone: ready ? PillTone.ok : PillTone.warn,
                           ),
                           const SizedBox(width: 12),
@@ -751,7 +751,7 @@ class _SettingsViewState extends State<SettingsView> {
                                     .removeCore(spec.platform);
                                 setState(() {});
                               },
-                              child: const Text('Kaldir'),
+                              child: const Text('Kaldır'),
                             )
                           else
                             OutlinedButton(
@@ -760,7 +760,7 @@ class _SettingsViewState extends State<SettingsView> {
                                     .ensureCoreReady(spec.platform);
                                 if (mounted) setState(() {});
                               },
-                              child: const Text('Indir'),
+                              child: const Text('İndir'),
                             ),
                         ],
                       ),
@@ -789,18 +789,18 @@ class _SettingsViewState extends State<SettingsView> {
         ),
         const SizedBox(height: 6),
         Text(
-          'Hedef: ${widget.targetConfig.displayLabel} — Tum degisiklikler aninda kaydedilir.',
+          'Hedef: ${widget.targetConfig.displayLabel} — Tüm değişiklikler anında kaydedilir.',
           style: const TextStyle(color: ExonColors.textSecondary),
         ),
         const SizedBox(height: 22),
         _optRow(
-          'Arayuz Dili / Interface Language',
-          'Secilen dil tum sekmelerde, menulerde ve metadata cevirisinde anlik etki eder.',
+          'Arayüz Dili / Interface Language',
+          'Seçilen dil tüm sekmelerde, menülerde ve metadata çevirisinde anlık etki eder.',
           Wrap(
             spacing: 8,
             children: <Widget>[
               ChoiceChip(
-                label: const Text('Turkce'),
+                label: const Text('Türkçe'),
                 selected: st.languageCode == 'tr',
                 onSelected: (_) => widget.settingsService.setLanguage('tr'),
               ),
@@ -813,8 +813,8 @@ class _SettingsViewState extends State<SettingsView> {
           ),
         ),
         _optRow(
-          'Oyundan Cikarken Otomatik Kaydet',
-          'Oturum kapatilirken Slot 1 uzerine otomatik hizli kayit alir.',
+          'Oyundan Çıkarken Otomatik Kaydet',
+          'Oturum kapatılırken Slot 1 üzerine otomatik hızlı kayıt alır.',
           Switch(
             value: st.autoSaveOnExit,
             onChanged: (bool v) => widget.settingsService
@@ -822,8 +822,8 @@ class _SettingsViewState extends State<SettingsView> {
           ),
         ),
         _optRow(
-          'Ihtiyac Aninda Otomatik Cekirdek Indirme',
-          'Yuklu olmayan bir platformun oyunu acildiginda ilgili libretro cekirdegini indirir.',
+          'İhtiyaç Anında Otomatik Çekirdek İndirme',
+          'Yüklü olmayan bir platformun oyunu açıldığında ilgili libretro çekirdeğini indirir.',
           Switch(
             value: st.autoCoreDownload,
             onChanged: (bool v) => widget.settingsService
@@ -831,8 +831,8 @@ class _SettingsViewState extends State<SettingsView> {
           ),
         ),
         _optRow(
-          'Kontrolcu ve Klavye Profilleri',
-          'Gamepad, Atari Kolu ve PC Klavye tus atamalarini duzenleyin.',
+          'Kontrolcü ve Klavye Profilleri',
+          'Gamepad, Atari Kolu ve PC Klavye tuş atamalarını düzenleyin.',
           OutlinedButton.icon(
             onPressed: widget.onGoToControllers,
             icon: const Icon(Icons.sports_esports_outlined, size: 18),
@@ -840,12 +840,12 @@ class _SettingsViewState extends State<SettingsView> {
           ),
         ),
         _optRow(
-          'Hizli Baslangic Sihirbazi',
-          'Ilk acilis kurulum sihirbazini istege bagli olarak yeniden calistirin.',
+          'Hızlı Başlangıç Sihirbazı',
+          'İlk açılış kurulum sihirbazını isteğe bağlı olarak yeniden çalıştırın.',
           OutlinedButton.icon(
             onPressed: widget.onRelaunchOnboarding,
             icon: const Icon(Icons.replay, size: 18),
-            label: const Text('Kurulum Sihirbazini Tekrar Calistir'),
+            label: const Text('Kurulum Sihirbazını Tekrar Çalıştır'),
           ),
         ),
       ],
@@ -867,13 +867,13 @@ class _SettingsViewState extends State<SettingsView> {
         ),
         const SizedBox(height: 6),
         const Text(
-          'Oyun baslatma boyutu, en-boy orani ve goruntu filtreleri dogrudan oyun ekranina uygulanir.',
+          'Oyun başlatma boyutu, en-boy oranı ve görüntü filtreleri doğrudan oyun ekranına uygulanır.',
           style: TextStyle(color: ExonColors.textSecondary),
         ),
         const SizedBox(height: 22),
         _optRow(
           'Ekran Modu',
-          'Oyunun acilis pencere davranisi.',
+          'Oyunun açılış pencere davranışı.',
           Wrap(
             spacing: 8,
             children: <Widget>[
@@ -884,7 +884,7 @@ class _SettingsViewState extends State<SettingsView> {
                     .setDisplayMode(GameDisplayMode.fullscreen),
               ),
               ChoiceChip(
-                label: const Text('Cercevesiz'),
+                label: const Text('Çerçevesiz'),
                 selected: st.displayMode == GameDisplayMode.borderless,
                 onSelected: (_) => widget.settingsService
                     .setDisplayMode(GameDisplayMode.borderless),
@@ -899,8 +899,8 @@ class _SettingsViewState extends State<SettingsView> {
           ),
         ),
         _optRow(
-          'En-Boy Orani',
-          'Klasik 4:3, genis 16:9 veya tum ekrana sigdirma.',
+          'En-Boy Oranı',
+          'Klasik 4:3, geniş 16:9 veya tüm ekrana sığdırma.',
           Wrap(
             spacing: 8,
             children: <Widget>[
@@ -911,13 +911,13 @@ class _SettingsViewState extends State<SettingsView> {
                     .setAspectRatio(GameAspectRatio.original4x3),
               ),
               ChoiceChip(
-                label: const Text('Genis 16:9'),
+                label: const Text('Geniş 16:9'),
                 selected: st.aspectRatio == GameAspectRatio.wide16x9,
                 onSelected: (_) => widget.settingsService
                     .setAspectRatio(GameAspectRatio.wide16x9),
               ),
               ChoiceChip(
-                label: const Text('Ekrana Sigdir'),
+                label: const Text('Ekrana Sığdır'),
                 selected: st.aspectRatio == GameAspectRatio.fillScreen,
                 onSelected: (_) => widget.settingsService
                     .setAspectRatio(GameAspectRatio.fillScreen),
@@ -926,8 +926,8 @@ class _SettingsViewState extends State<SettingsView> {
           ),
         ),
         _optRow(
-          'Goruntu Olcekleme / Filtre',
-          'Piksel sanati icin keskin veya klasik CRT tarama cizgileri.',
+          'Görüntü Ölçekleme / Filtre',
+          'Piksel sanatı için keskin veya klasik CRT tarama çizgileri.',
           Wrap(
             spacing: 8,
             children: <Widget>[
@@ -938,7 +938,7 @@ class _SettingsViewState extends State<SettingsView> {
                     .setVideoFilter(GameVideoFilter.sharpPixel),
               ),
               ChoiceChip(
-                label: const Text('Yumusatilmis'),
+                label: const Text('Yumuşatılmış'),
                 selected: st.videoFilter == GameVideoFilter.smoothBilinear,
                 onSelected: (_) => widget.settingsService
                     .setVideoFilter(GameVideoFilter.smoothBilinear),
@@ -953,8 +953,8 @@ class _SettingsViewState extends State<SettingsView> {
           ),
         ),
         _optRow(
-          'Pencere Cozunurlugu',
-          'Pencere modunda tercih edilen varsayilan boyut.',
+          'Pencere Çözünürlüğü',
+          'Pencere modunda tercih edilen varsayılan boyut.',
           Wrap(
             spacing: 8,
             children: <Widget>[
@@ -1015,7 +1015,7 @@ class _SettingsViewState extends State<SettingsView> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         const Text(
-          'Depolama ve Dizin Yapisi',
+          'Depolama ve Dizin Yapısı',
           style: TextStyle(
             fontSize: 24,
             fontWeight: FontWeight.w800,
@@ -1032,11 +1032,11 @@ class _SettingsViewState extends State<SettingsView> {
             border: Border.all(color: ExonColors.line),
           ),
           child: Text(
-            'Kok Dizin: ${widget.paths.rootDir.path}\n'
+            'Kök Dizin: ${widget.paths.rootDir.path}\n'
             'ROM Dizini: ${widget.paths.romsRoot.path}\n'
-            'Cekirdekler: ${widget.paths.coresRoot.path}\n'
-            'Medya Onbellegi: ${widget.paths.mediaRoot.path}\n'
-            'Kayitlar: ${widget.paths.savesRoot.path}',
+            'Çekirdekler: ${widget.paths.coresRoot.path}\n'
+            'Medya Önbelleği: ${widget.paths.mediaRoot.path}\n'
+            'Kayıtlar: ${widget.paths.savesRoot.path}',
             style: const TextStyle(
               fontFamily: 'monospace',
               fontSize: 12.5,
@@ -1054,7 +1054,7 @@ class _SettingsViewState extends State<SettingsView> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         const Text(
-          'Sistem ve Guncelleme',
+          'Sistem ve Güncelleme',
           style: TextStyle(
             fontSize: 24,
             fontWeight: FontWeight.w800,
@@ -1063,7 +1063,7 @@ class _SettingsViewState extends State<SettingsView> {
         ),
         const SizedBox(height: 6),
         Text(
-          'Mevcut Surum: v${widget.updateService.currentVersion} • Hedef: ${widget.targetConfig.displayLabel} (${widget.targetConfig.releaseAssetName})',
+          'Mevcut Sürüm: v${widget.updateService.currentVersion} • Hedef: ${widget.targetConfig.displayLabel} (${widget.targetConfig.releaseAssetName})',
           style: const TextStyle(color: ExonColors.textSecondary),
         ),
         const SizedBox(height: 20),
@@ -1072,7 +1072,7 @@ class _SettingsViewState extends State<SettingsView> {
           icon: const Icon(Icons.system_update_alt, size: 18),
           label: Text(_checkingUpdate
               ? 'Kontrol Ediliyor...'
-              : 'GitHub Releases Guncelleme Kontrol Et'),
+              : 'GitHub Releases Güncelleme Kontrol Et'),
         ),
         if (_updateResult != null) ...<Widget>[
           const SizedBox(height: 16),
@@ -1093,10 +1093,10 @@ class _SettingsViewState extends State<SettingsView> {
               children: <Widget>[
                 Text(
                   _updateResult!.error != null
-                      ? 'Baglanti / Kontrol Hatasi: ${_updateResult!.error}'
+                      ? 'Bağlantı / Kontrol Hatası: ${_updateResult!.error}'
                       : _updateResult!.hasUpdate
-                          ? 'Yeni Surum Mevcut: ${_updateResult!.latestTag}'
-                          : 'Uygulamaniz guncel (v${widget.updateService.currentVersion}).',
+                          ? 'Yeni Sürüm Mevcut: ${_updateResult!.latestTag}'
+                          : 'Uygulamanız güncel (v${widget.updateService.currentVersion}).',
                   style: TextStyle(
                     fontWeight: FontWeight.w700,
                     color: _updateResult!.hasUpdate
@@ -1145,8 +1145,8 @@ class _SettingsViewState extends State<SettingsView> {
                     icon: const Icon(Icons.download, size: 18),
                     label: Text(
                       _installingUpdate
-                          ? 'Indiriliyor...'
-                          : 'Indir ve Guncelle (${widget.targetConfig.releaseAssetName})',
+                          ? 'İndiriliyor...'
+                          : 'İndir ve Güncelle (${widget.targetConfig.releaseAssetName})',
                     ),
                   ),
                 ],

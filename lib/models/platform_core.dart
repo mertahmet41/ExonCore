@@ -1,6 +1,7 @@
 /// Desteklenen konsol/arcade sistemleri.
 enum ExonPlatform {
   atari,
+  c64,
   nes,
   snes,
   gba,
@@ -52,10 +53,22 @@ abstract final class PlatformCatalog {
       dirName: 'atari',
       extensions: <String>['a26', 'a78'],
       coreId: 'stella_libretro',
-      coreDisplayName: 'Atari Sistem Cekirdegi',
+      coreDisplayName: 'Atari Sistem Çekirdeği',
       coreSizeMb: 3.8,
       adapterKind: CoreAdapterKind.libretroFfi,
       coreDownloadPath: 'stella_libretro',
+    ),
+    PlatformSpec(
+      platform: ExonPlatform.c64,
+      name: 'Commodore 64',
+      shortLabel: 'C64',
+      dirName: 'c64',
+      extensions: <String>['d64', 't64', 'prg', 'crt', 'tap', 'g64'],
+      coreId: 'vice_x64_libretro',
+      coreDisplayName: 'Commodore 64 Sistem Çekirdeği',
+      coreSizeMb: 6.4,
+      adapterKind: CoreAdapterKind.libretroFfi,
+      coreDownloadPath: 'vice_x64_libretro',
     ),
     PlatformSpec(
       platform: ExonPlatform.nes,
