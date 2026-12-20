@@ -5,17 +5,20 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../config/build_target.dart';
+import '../i18n/app_strings.dart';
 import '../models/game.dart';
 import '../models/platform_core.dart';
+import '../services/app_settings_service.dart';
 import '../services/controller_service.dart';
 import '../services/libretro_ffi_service.dart';
 import '../theme/exon_theme.dart';
 
 /// Oyun ici katman:
-/// - C++17 libretro RGBA8888 video tamponunu `RawImage` olarak 60 FPS cizer
-/// - `ControllerService` uzerinden secili modun (Modern Gamepad / Atari Kolu)
-///   kalici tus atamalarini dogrudan emulatore uygular
-/// - Hata varsa sessizce kapanmaz; net hata mesaji ve kok nedenini gosterir
+/// - `RawImage` tam boyutlu (width/height infinity) cizilir — kucuk pencere sorunu cozuldu
+/// - Ekran/Goruntu ayarlari (Tam Ekran/Pencere, 4:3/16:9/Doldur, Keskin/Yumusak/CRT)
+///   anlik uygulanir ve `AppSettingsService`'e kalici kaydedilir
+/// - `HardwareKeyboard.instance.addHandler` ile focus kaybi olmadan PC Klavye /
+///   Atari Kolu / Modern Gamepad tuslari dogrudan libretro port 0'a iletilir
 class InGameOverlay extends StatefulWidget {
   const InGameOverlay({
     super.key,
@@ -23,6 +26,8 @@ class InGameOverlay extends StatefulWidget {
     required this.targetConfig,
     required this.ffiService,
     required this.controllerService,
+    required this.settingsService,
+    required this.strings,
     required this.saveStatePath,
     required this.onExit,
     this.launchError,
@@ -32,6 +37,8 @@ class InGameOverlay extends StatefulWidget {
   final BuildTargetConfig targetConfig;
   final LibretroFfiService ffiService;
   final ControllerService controllerService;
+  final AppSettingsService settingsService;
+  final AppStrings strings;
   final String saveStatePath;
   final ValueChanged<int> onExit;
   final String? launchError;
@@ -52,6 +59,7 @@ class _InGameOverlayState extends State<InGameOverlay> {
   @override
   void initState() {
     super.initState();
+    HardwareKeyboard.instance.addHandler(_handleHardwareKey);
     if (widget.launchError == null) {
       _frameTimer = Timer.periodic(const Duration(milliseconds: 16), (_) {
         if (_quickMenuOpen || !widget.ffiService.isBridgeAttached) return;
@@ -82,9 +90,39 @@ class _InGameOverlayState extends State<InGameOverlay> {
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_handleHardwareKey);
     _frameTimer?.cancel();
     _frameImage?.dispose();
     super.dispose();
+  }
+
+  bool _handleHardwareKey(KeyEvent event) {
+    if (!mounted) return false;
+    if (event is KeyDownEvent &&
+        event.logicalKey == LogicalKeyboardKey.escape) {
+      if (widget.launchError != null) {
+        _exitSession();
+      } else {
+        setState(() => _quickMenuOpen = !_quickMenuOpen);
+      }
+      return true;
+    }
+    if (_quickMenuOpen || widget.launchError != null) return false;
+
+    final String lbl = event.logicalKey.keyLabel.isNotEmpty
+        ? event.logicalKey.keyLabel
+        : (event.logicalKey.debugName ?? '');
+    final int? btnId = widget.controllerService.resolveLibretroButton(0, lbl);
+    if (btnId != null) {
+      final bool pressed = event is KeyDownEvent || event is KeyRepeatEvent;
+      widget.ffiService.setButton(
+        port: 0,
+        buttonId: btnId,
+        pressed: pressed,
+      );
+      return true;
+    }
+    return false;
   }
 
   void _showNotice(String msg) {
@@ -95,9 +133,51 @@ class _InGameOverlayState extends State<InGameOverlay> {
   }
 
   void _exitSession() {
+    if (widget.launchError == null &&
+        widget.settingsService.settings.autoSaveOnExit) {
+      widget.ffiService.saveStateToFile(widget.saveStatePath);
+    }
     final int elapsed = DateTime.now().difference(_startedAt).inSeconds;
     widget.ffiService.stopSession();
     widget.onExit(elapsed < 1 ? 1 : elapsed);
+  }
+
+  void _cycleAspect() {
+    final List<GameAspectRatio> vals = GameAspectRatio.values;
+    final int next =
+        (vals.indexOf(widget.settingsService.settings.aspectRatio) + 1) %
+            vals.length;
+    widget.settingsService.setAspectRatio(vals[next]);
+  }
+
+  void _cycleFilter() {
+    final List<GameVideoFilter> vals = GameVideoFilter.values;
+    final int next =
+        (vals.indexOf(widget.settingsService.settings.videoFilter) + 1) %
+            vals.length;
+    widget.settingsService.setVideoFilter(vals[next]);
+  }
+
+  String _aspectLabel(GameAspectRatio a) {
+    switch (a) {
+      case GameAspectRatio.original4x3:
+        return 'Orijinal (4:3)';
+      case GameAspectRatio.wide16x9:
+        return 'Genis (16:9)';
+      case GameAspectRatio.fillScreen:
+        return 'Ekrana Sigdir';
+    }
+  }
+
+  String _filterLabel(GameVideoFilter f) {
+    switch (f) {
+      case GameVideoFilter.sharpPixel:
+        return 'Keskin Piksel';
+      case GameVideoFilter.smoothBilinear:
+        return 'Yumusatilmis';
+      case GameVideoFilter.crtScanlines:
+        return 'Klasik CRT';
+    }
   }
 
   @override
@@ -109,7 +189,7 @@ class _InGameOverlayState extends State<InGameOverlay> {
         backgroundColor: ExonColors.bg0,
         body: Center(
           child: Container(
-            constraints: const BoxConstraints(maxWidth: 540),
+            constraints: const BoxConstraints(maxWidth: 560),
             padding: const EdgeInsets.all(28),
             decoration: BoxDecoration(
               color: ExonColors.surface,
@@ -158,223 +238,263 @@ class _InGameOverlayState extends State<InGameOverlay> {
       );
     }
 
-    return Focus(
-      autofocus: true,
-      onKeyEvent: (FocusNode _, KeyEvent event) {
-        if (event is KeyDownEvent &&
-            event.logicalKey == LogicalKeyboardKey.escape) {
-          setState(() => _quickMenuOpen = !_quickMenuOpen);
-          return KeyEventResult.handled;
-        }
-        if (!_quickMenuOpen) {
-          final String lbl = event.logicalKey.keyLabel.isNotEmpty
-              ? event.logicalKey.keyLabel
-              : (event.logicalKey.debugName ?? '');
-          final int? btnId =
-              widget.controllerService.resolveLibretroButton(0, lbl);
-          if (btnId != null) {
-            final bool pressed = event is KeyDownEvent || event is KeyRepeatEvent;
-            widget.ffiService.setButton(
-              port: 0,
-              buttonId: btnId,
-              pressed: pressed,
-            );
-            return KeyEventResult.handled;
-          }
-        }
-        return KeyEventResult.ignored;
-      },
-      child: Scaffold(
-        backgroundColor: Colors.black,
-        body: Stack(
-          children: <Widget>[
-            Center(
-              child: AspectRatio(
-                aspectRatio: 4 / 3,
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: ExonColors.bg0,
-                    border: Border.all(color: ExonColors.line),
+    return AnimatedBuilder(
+      animation: widget.settingsService,
+      builder: (BuildContext context, Widget? _) {
+        final AppSettings st = widget.settingsService.settings;
+        final FilterQuality fq = st.videoFilter == GameVideoFilter.smoothBilinear
+            ? FilterQuality.medium
+            : FilterQuality.none;
+
+        final Widget videoSurface = _frameImage != null
+            ? Stack(
+                fit: StackFit.expand,
+                children: <Widget>[
+                  RawImage(
+                    image: _frameImage,
+                    width: double.infinity,
+                    height: double.infinity,
+                    fit: st.aspectRatio == GameAspectRatio.fillScreen
+                        ? BoxFit.fill
+                        : BoxFit.contain,
+                    filterQuality: fq,
                   ),
-                  alignment: Alignment.center,
-                  child: _frameImage != null
-                      ? RawImage(
-                          image: _frameImage,
-                          fit: BoxFit.contain,
-                          filterQuality: FilterQuality.none,
-                        )
-                      : Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: <Widget>[
-                            const CircularProgressIndicator(
-                              color: ExonColors.accent,
-                            ),
-                            const SizedBox(height: 16),
-                            Text(
-                              '${spec.shortLabel} • ${widget.game.title}',
-                              style: const TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w700,
-                                color: ExonColors.textPrimary,
-                              ),
-                            ),
-                          ],
-                        ),
+                  if (st.videoFilter == GameVideoFilter.crtScanlines)
+                    const IgnorePointer(
+                      child: CustomPaint(painter: _CrtScanlinesPainter()),
+                    ),
+                ],
+              )
+            : Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    const CircularProgressIndicator(color: ExonColors.accent),
+                    const SizedBox(height: 16),
+                    Text(
+                      '${spec.shortLabel} • ${widget.game.title}',
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        color: ExonColors.textPrimary,
+                      ),
+                    ),
+                  ],
                 ),
+              );
+
+        Widget stage;
+        if (st.aspectRatio == GameAspectRatio.fillScreen) {
+          stage = SizedBox.expand(child: videoSurface);
+        } else {
+          final double ratio =
+              st.aspectRatio == GameAspectRatio.wide16x9 ? (16 / 9) : (4 / 3);
+          stage = Center(
+            child: AspectRatio(
+              aspectRatio: ratio,
+              child: Container(
+                width: double.infinity,
+                height: double.infinity,
+                color: Colors.black,
+                child: videoSurface,
               ),
             ),
+          );
+        }
 
-            if (widget.targetConfig.enableTouchVirtualControls && !_quickMenuOpen)
-              Positioned.fill(
-                child: Opacity(
-                  opacity: _touchOpacity,
-                  child: _MobileVirtualControls(
-                    onButtonChange: (int buttonId, bool pressed) {
-                      widget.ffiService.setButton(
-                        port: 0,
-                        buttonId: buttonId,
-                        pressed: pressed,
-                      );
-                    },
-                    onOpenMenu: () => setState(() => _quickMenuOpen = true),
-                  ),
-                ),
-              ),
-
-            if (!_quickMenuOpen)
-              Positioned(
-                top: 18,
-                right: 20,
-                child: OutlinedButton(
-                  onPressed: () => setState(() => _quickMenuOpen = true),
-                  child: const Text('Menu (Esc)'),
-                ),
-              ),
-
-            if (_toast != null)
-              Positioned(
-                top: 20,
-                left: 24,
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: ExonColors.surface,
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: ExonColors.accent),
-                  ),
-                  child: Text(
-                    _toast!,
-                    style: const TextStyle(color: ExonColors.textPrimary),
-                  ),
-                ),
-              ),
-
-            if (_quickMenuOpen)
-              Positioned.fill(
-                child: Container(
-                  color: Colors.black54,
-                  alignment: Alignment.centerLeft,
-                  child: Container(
-                    width: 340,
-                    padding: const EdgeInsets.all(24),
-                    color: ExonColors.bg1,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        Text(
-                          widget.game.title,
-                          style: const TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w800,
-                            color: ExonColors.textPrimary,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          spec.name,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: ExonColors.textMuted,
-                          ),
-                        ),
-                        const Divider(height: 28),
-                        _qmButton('Oyuna Devam Et', () {
-                          setState(() => _quickMenuOpen = false);
-                        }),
-                        _qmButton('Hizli Kaydet (Slot 1)', () {
-                          final int rc = widget.ffiService
-                              .saveStateToFile(widget.saveStatePath);
-                          _showNotice(
-                            rc == 0
-                                ? 'Hizli kayit alindi (Slot 1)'
-                                : widget.ffiService.lastError,
-                          );
-                        }),
-                        _qmButton('Son Kaydi Yukle', () {
-                          final int rc = widget.ffiService
-                              .loadStateFromFile(widget.saveStatePath);
-                          _showNotice(
-                            rc == 0
-                                ? 'Kayit yuklendi'
-                                : widget.ffiService.lastError,
-                          );
-                        }),
-                        if (widget.targetConfig.enableTouchVirtualControls) ...<Widget>[
-                          const SizedBox(height: 12),
-                          const Text(
-                            'Sanal Kontrolcu Saydamligi',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: ExonColors.textSecondary,
-                            ),
-                          ),
-                          Slider(
-                            value: _touchOpacity,
-                            min: 0.25,
-                            max: 0.95,
-                            onChanged: (double v) =>
-                                setState(() => _touchOpacity = v),
-                          ),
-                        ],
-                        const Spacer(),
-                        SizedBox(
-                          width: double.infinity,
-                          child: OutlinedButton(
-                            onPressed: _exitSession,
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: ExonColors.err,
-                              side: const BorderSide(color: ExonColors.err),
-                            ),
-                            child: const Text('Oyundan Cik ve Kabuga Don'),
-                          ),
-                        ),
-                      ],
+        return Scaffold(
+          backgroundColor: Colors.black,
+          body: Stack(
+            children: <Widget>[
+              Positioned.fill(child: stage),
+              if (widget.targetConfig.enableTouchVirtualControls &&
+                  !_quickMenuOpen)
+                Positioned.fill(
+                  child: Opacity(
+                    opacity: _touchOpacity,
+                    child: _MobileVirtualControls(
+                      onButtonChange: (int buttonId, bool pressed) {
+                        widget.ffiService.setButton(
+                          port: 0,
+                          buttonId: buttonId,
+                          pressed: pressed,
+                        );
+                      },
+                      onOpenMenu: () => setState(() => _quickMenuOpen = true),
                     ),
                   ),
                 ),
-              ),
-          ],
-        ),
-      ),
+              if (!_quickMenuOpen)
+                Positioned(
+                  top: 18,
+                  right: 20,
+                  child: OutlinedButton(
+                    onPressed: () => setState(() => _quickMenuOpen = true),
+                    child: const Text('Menu (Esc)'),
+                  ),
+                ),
+              if (_toast != null)
+                Positioned(
+                  top: 20,
+                  left: 24,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: ExonColors.surface,
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: ExonColors.accent),
+                    ),
+                    child: Text(
+                      _toast!,
+                      style: const TextStyle(color: ExonColors.textPrimary),
+                    ),
+                  ),
+                ),
+              if (_quickMenuOpen)
+                Positioned.fill(
+                  child: Container(
+                    color: Colors.black54,
+                    alignment: Alignment.centerLeft,
+                    child: Container(
+                      width: 360,
+                      padding: const EdgeInsets.all(24),
+                      color: ExonColors.bg1,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text(
+                            widget.game.title,
+                            style: const TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w800,
+                              color: ExonColors.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            spec.name,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: ExonColors.textMuted,
+                            ),
+                          ),
+                          const Divider(height: 28),
+                          _qmButton(widget.strings.quickMenuResume, '', () {
+                            setState(() => _quickMenuOpen = false);
+                          }),
+                          _qmButton(widget.strings.quickMenuSave, '', () {
+                            final int rc = widget.ffiService
+                                .saveStateToFile(widget.saveStatePath);
+                            _showNotice(
+                              rc == 0
+                                  ? 'Hizli kayit alindi (Slot 1)'
+                                  : widget.ffiService.lastError,
+                            );
+                          }),
+                          _qmButton(widget.strings.quickMenuLoad, '', () {
+                            final int rc = widget.ffiService
+                                .loadStateFromFile(widget.saveStatePath);
+                            _showNotice(
+                              rc == 0
+                                  ? 'Kayit yuklendi'
+                                  : widget.ffiService.lastError,
+                            );
+                          }),
+                          const Divider(height: 22),
+                          _qmButton(
+                            'En-Boy Orani',
+                            _aspectLabel(st.aspectRatio),
+                            _cycleAspect,
+                          ),
+                          _qmButton(
+                            'Goruntu Filtresi',
+                            _filterLabel(st.videoFilter),
+                            _cycleFilter,
+                          ),
+                          if (widget.targetConfig.enableTouchVirtualControls) ...<Widget>[
+                            const SizedBox(height: 10),
+                            const Text(
+                              'Sanal Kontrolcu Saydamligi',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: ExonColors.textSecondary,
+                              ),
+                            ),
+                            Slider(
+                              value: _touchOpacity,
+                              min: 0.25,
+                              max: 0.95,
+                              onChanged: (double v) =>
+                                  setState(() => _touchOpacity = v),
+                            ),
+                          ],
+                          const Spacer(),
+                          SizedBox(
+                            width: double.infinity,
+                            child: OutlinedButton(
+                              onPressed: _exitSession,
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: ExonColors.err,
+                                side: const BorderSide(color: ExonColors.err),
+                              ),
+                              child: Text(widget.strings.quickMenuExit),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
     );
   }
 
-  Widget _qmButton(String label, VoidCallback onPressed) {
+  Widget _qmButton(String label, String trailing, VoidCallback onPressed) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: SizedBox(
         width: double.infinity,
         child: OutlinedButton(
           onPressed: onPressed,
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: Text(label),
+          child: Row(
+            children: <Widget>[
+              Text(label),
+              const Spacer(),
+              if (trailing.isNotEmpty)
+                Text(
+                  trailing,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: ExonColors.accentText,
+                  ),
+                ),
+            ],
           ),
         ),
       ),
     );
   }
+}
+
+class _CrtScanlinesPainter extends CustomPainter {
+  const _CrtScanlinesPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final Paint line = Paint()..color = const Color(0x40000000);
+    for (double y = 0; y < size.height; y += 4) {
+      canvas.drawRect(Rect.fromLTWH(0, y, size.width, 1.5), line);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
 class _MobileVirtualControls extends StatelessWidget {

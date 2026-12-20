@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'config/build_target.dart';
 import 'models/download_task.dart';
 import 'models/game.dart';
+import 'models/platform_core.dart';
+import 'services/app_settings_service.dart';
 import 'services/controller_service.dart';
 import 'services/core_manager.dart';
 import 'services/download_manager.dart';
@@ -15,7 +17,7 @@ import 'services/store_catalog_service.dart';
 import 'services/update_service.dart';
 import 'ui/app_shell.dart';
 
-const String kAppVersion = '0.1.4';
+const String kAppVersion = '0.1.5';
 const String kGithubOwner = String.fromEnvironment(
   'EXON_GH_OWNER',
   defaultValue: 'mertahmet41',
@@ -30,6 +32,7 @@ Future<void> main() async {
 
   final BuildTargetConfig targetConfig = BuildTargetConfig.resolve();
   final StoragePaths paths = await StoragePaths.initialize();
+  final AppSettingsService settingsService = AppSettingsService(paths);
   final ProfileService profileService = ProfileService(paths);
   final ControllerService controllerService = ControllerService(paths);
 
@@ -42,17 +45,24 @@ Future<void> main() async {
 
   final DownloadManager downloadManager = DownloadManager(
     paths: paths,
-    onTaskCompleted: (DownloadTask task, String resolvedFilePath) {
+    onTaskCompleted: (
+      DownloadTask task,
+      String resolvedFilePath,
+      ExonPlatform resolvedPlatform,
+    ) {
       if (task.type != DownloadItemType.rom) return;
       for (final GameEntry g in catalogService.allGames) {
         if (g.id == task.id) {
-          final GameEntry installed =
-              g.copyWith(isInstalled: true, localRomPath: resolvedFilePath);
+          final GameEntry installed = g.copyWith(
+            platform: resolvedPlatform,
+            isInstalled: true,
+            localRomPath: resolvedFilePath,
+          );
           catalogService.updateGameEntry(installed);
           mediaService
               .hydrateIfNeeded(
             installed,
-            languageCode: onboardingMachine.state.languageCode,
+            languageCode: settingsService.settings.languageCode,
           )
               .then((GameMediaCache? cache) {
             if (cache != null) {
@@ -82,6 +92,7 @@ Future<void> main() async {
     ExonAppShell(
       targetConfig: targetConfig,
       paths: paths,
+      settingsService: settingsService,
       profileService: profileService,
       controllerService: controllerService,
       onboardingMachine: onboardingMachine,

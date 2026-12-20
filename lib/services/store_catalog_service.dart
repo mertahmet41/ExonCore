@@ -224,7 +224,20 @@ class StoreCatalogService extends ChangeNotifier {
           ctx.contains('nintendo entertainment')) {
         return ExonPlatform.nes;
       }
-      if (isArchiveFile) {
+      // Yalnizca gercek Arcade/MAME/FBNeo baglami veya kisa MAME romset adi
+      // (orn. mslug.zip, sf2.zip, dkong.zip) Arcade (FBNeo) olarak atanir.
+      // Rastgele uzun isimli .zip dosyalari yanlislikla FBNeo'ya gitmez!
+      final String baseFile = p.basename(lower);
+      final bool isArcadeContext = ctx.contains('arcade') ||
+          ctx.contains('mame') ||
+          ctx.contains('fbneo') ||
+          ctx.contains('neogeo') ||
+          ctx.contains('cps1') ||
+          ctx.contains('cps2') ||
+          ctx.contains('cps3');
+      final bool isShortRomsetName =
+          RegExp(r'^[a-z0-9_]{2,12}\.(zip|7z)$').hasMatch(baseFile);
+      if (isArchiveFile && (isArcadeContext || isShortRomsetName)) {
         return ExonPlatform.arcade;
       }
     }

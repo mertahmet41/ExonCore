@@ -55,6 +55,8 @@ class UserProfile {
     required this.displayName,
     required this.initials,
     required this.createdAt,
+    this.avatarColorHex = 0xFF3B82F6,
+    this.avatarImagePath,
     this.pinHash,
     this.preferredControllerMode = 'modern',
     this.gameStats = const <String, GamePlayStats>{},
@@ -64,6 +66,8 @@ class UserProfile {
   final String displayName;
   final String initials;
   final DateTime createdAt;
+  final int avatarColorHex;
+  final String? avatarImagePath;
 
   /// Opsiyonel 4 haneli PIN icin SHA-256 ozeti (duz metin saklanmaz).
   final String? pinHash;
@@ -85,6 +89,9 @@ class UserProfile {
   UserProfile copyWith({
     String? displayName,
     String? initials,
+    int? avatarColorHex,
+    String? avatarImagePath,
+    bool clearAvatarImage = false,
     String? pinHash,
     bool clearPin = false,
     String? preferredControllerMode,
@@ -95,6 +102,10 @@ class UserProfile {
       displayName: displayName ?? this.displayName,
       initials: initials ?? this.initials,
       createdAt: createdAt,
+      avatarColorHex: avatarColorHex ?? this.avatarColorHex,
+      avatarImagePath: clearAvatarImage
+          ? null
+          : (avatarImagePath ?? this.avatarImagePath),
       pinHash: clearPin ? null : (pinHash ?? this.pinHash),
       preferredControllerMode:
           preferredControllerMode ?? this.preferredControllerMode,
@@ -107,6 +118,8 @@ class UserProfile {
         'displayName': displayName,
         'initials': initials,
         'createdAt': createdAt.toIso8601String(),
+        'avatarColorHex': avatarColorHex,
+        'avatarImagePath': avatarImagePath,
         'pinHash': pinHash,
         'preferredControllerMode': preferredControllerMode,
         'gameStats': gameStats.map(
@@ -123,6 +136,8 @@ class UserProfile {
       initials: json['initials'] as String? ?? 'EX',
       createdAt: DateTime.tryParse(json['createdAt'] as String? ?? '') ??
           DateTime.now(),
+      avatarColorHex: (json['avatarColorHex'] as num?)?.toInt() ?? 0xFF3B82F6,
+      avatarImagePath: json['avatarImagePath'] as String?,
       pinHash: json['pinHash'] as String?,
       preferredControllerMode:
           json['preferredControllerMode'] as String? ?? 'modern',

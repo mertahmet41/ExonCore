@@ -5,11 +5,13 @@ import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 
 import '../config/build_target.dart';
+import '../i18n/app_strings.dart';
 import '../input/dpad_navigation.dart';
 import '../models/download_task.dart';
 import '../models/game.dart';
 import '../models/platform_core.dart';
 import '../models/profile.dart';
+import '../services/app_settings_service.dart';
 import '../services/controller_service.dart';
 import '../services/core_manager.dart';
 import '../services/download_manager.dart';
@@ -52,6 +54,7 @@ class ExonAppShell extends StatefulWidget {
     super.key,
     required this.targetConfig,
     required this.paths,
+    required this.settingsService,
     required this.profileService,
     required this.controllerService,
     required this.onboardingMachine,
@@ -65,6 +68,7 @@ class ExonAppShell extends StatefulWidget {
 
   final BuildTargetConfig targetConfig;
   final StoragePaths paths;
+  final AppSettingsService settingsService;
   final ProfileService profileService;
   final ControllerService controllerService;
   final OnboardingMachine onboardingMachine;
@@ -80,15 +84,6 @@ class ExonAppShell extends StatefulWidget {
 }
 
 class _ExonAppShellState extends State<ExonAppShell> {
-  static const List<_TabDef> _tabs = <_TabDef>[
-    _TabDef('Oyunlar', Icons.home_outlined),
-    _TabDef('Magaza', Icons.shopping_bag_outlined),
-    _TabDef('Kutuphane', Icons.video_library_outlined),
-    _TabDef('Platformlar', Icons.memory),
-    _TabDef('Kontrolculer', Icons.sports_esports_outlined),
-    _TabDef('Ayarlar', Icons.settings_outlined),
-  ];
-
   _ShellStage _stage = _ShellStage.boot;
   int _tabIndex = 0;
   GameEntry? _runningGame;
@@ -97,8 +92,9 @@ class _ExonAppShellState extends State<ExonAppShell> {
   String? _preparingCoreLabel;
   String? _librarySelectedId;
   ExonPlatform? _libraryPlatformFilter;
-  SettingsSection _settingsSection = SettingsSection.sources;
+  SettingsSection _settingsSection = SettingsSection.general;
   bool _isOnline = true;
+  UpdateCheckResult? _availableUpdate;
   String _clockText = _nowClock();
   Timer? _clockTimer;
   late final List<StartupTask> _startupTasks;
@@ -108,15 +104,27 @@ class _ExonAppShellState extends State<ExonAppShell> {
     return '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
   }
 
+  List<_TabDef> _tabsFor(AppStrings s) => <_TabDef>[
+        _TabDef(s.tabGames, Icons.home_outlined),
+        _TabDef(s.tabStore, Icons.shopping_bag_outlined),
+        _TabDef(s.tabLibrary, Icons.video_library_outlined),
+        _TabDef(s.tabPlatforms, Icons.memory),
+        _TabDef(s.tabControllers, Icons.sports_esports_outlined),
+        _TabDef(s.tabSettings, Icons.settings_outlined),
+      ];
+
   @override
   void initState() {
     super.initState();
     _startupTasks = <StartupTask>[
       StartupTask(
-        label: 'Depolama dizinleri ve yazma yetkisi dogrulaniyor...',
+        label: 'Ayarlar ve depolama dizinleri dogrulaniyor...',
         run: () async {
           await widget.paths.ensureBaseDirectories();
           await widget.paths.verifyWritePermission();
+          await widget.settingsService.load();
+          widget.onboardingMachine
+              .setLanguage(widget.settingsService.settings.languageCode);
         },
       ),
       StartupTask(
@@ -142,15 +150,20 @@ class _ExonAppShellState extends State<ExonAppShell> {
         },
       ),
       StartupTask(
-        label: 'Medya onbellegi ve ag baglantisi kontrol ediliyor...',
+        label: 'Ag baglantisi ve guncelleme durumu kontrol ediliyor...',
         run: () async {
           try {
             final List<InternetAddress> res = await InternetAddress.lookup(
-              'archive.org',
+              'api.github.com',
             ).timeout(const Duration(seconds: 3));
             _isOnline = res.isNotEmpty && res.first.rawAddress.isNotEmpty;
           } catch (_) {
             _isOnline = false;
+          }
+          if (_isOnline) {
+            final UpdateCheckResult upd =
+                await widget.updateService.checkForUpdates();
+            if (upd.hasUpdate) _availableUpdate = upd;
           }
         },
       ),
@@ -170,7 +183,7 @@ class _ExonAppShellState extends State<ExonAppShell> {
 
   void _cycleTab(int delta) {
     setState(() {
-      _tabIndex = (_tabIndex + delta + _tabs.length) % _tabs.length;
+      _tabIndex = (_tabIndex + delta + 6) % 6;
     });
   }
 
@@ -193,16 +206,23 @@ class _ExonAppShellState extends State<ExonAppShell> {
     final Directory saveDir =
         widget.paths.savesDirFor(profileId, game.platform, game.id);
     await saveDir.create(recursive: true);
-    final Directory sysDir = Directory(p.join(widget.paths.coresRoot.path, 'system'));
+    final Directory sysDir =
+        Directory(p.join(widget.paths.coresRoot.path, 'system'));
     await sysDir.create(recursive: true);
 
     String? error;
     if (coreFile == null || !await coreFile.exists()) {
       error =
           '${spec.coreDisplayName} indirilemedi veya diskte bulunamadi. Internet baglantinizi kontrol edip Ayarlar > Sistem Cekirdekleri altindan tekrar deneyin.';
-    } else if (game.localRomPath == null || !await File(game.localRomPath!).exists()) {
+    } else if (game.localRomPath == null ||
+        !await File(game.localRomPath!).exists()) {
       error =
           'Oyun ROM dosyasi diskte bulunamadi (${game.localRomPath ?? 'yol yok'}). Oyunu Magaza veya Kutuphane uzerinden yeniden indirin.';
+    } else if (game.platform == ExonPlatform.arcade &&
+        !game.localRomPath!.toLowerCase().endsWith('.zip') &&
+        !game.localRomPath!.toLowerCase().endsWith('.7z')) {
+      error =
+          'Arcade (FBNeo) oyunlari acilmamis .zip romset biciminde ve orijinal kisa romset adiyla (orn. mslug.zip) olmalidir.';
     } else if (!widget.ffiService.attachBridge()) {
       error = widget.ffiService.lastError;
     } else {
@@ -212,12 +232,19 @@ class _ExonAppShellState extends State<ExonAppShell> {
       );
       final int coreRc = widget.ffiService.loadCore(coreFile.path);
       if (coreRc != 0) {
-        error = 'Cekirdek yuklenemedi (kod $coreRc): ${widget.ffiService.lastError}';
+        error =
+            'Cekirdek yuklenemedi (kod $coreRc): ${widget.ffiService.lastError}';
       } else {
         final int gameRc = widget.ffiService.loadGame(game.localRomPath!);
         if (gameRc != 0) {
           widget.ffiService.stopSession();
-          error = 'Oyun acilamadi (kod $gameRc): ${widget.ffiService.lastError}';
+          final String detail = widget.ffiService.lastError;
+          if (game.platform == ExonPlatform.arcade) {
+            error =
+                'FBNeo bu romseti taniyamadi: $detail\n\nOneri: Arcade oyunlari orijinal FBNeo/MAME kisa romset adinda (.zip) olmalidir; NeoGeo oyunlari icin neogeo.zip dosyasi /cores/system/ klasorunde bulunmalidir.';
+          } else {
+            error = 'Oyun acilamadi (kod $gameRc): $detail';
+          }
         }
       }
     }
@@ -241,24 +268,34 @@ class _ExonAppShellState extends State<ExonAppShell> {
     );
   }
 
-  void _openSourcesSettings() {
+  void _openSettings(SettingsSection sec) {
     setState(() {
-      _settingsSection = SettingsSection.sources;
+      _settingsSection = sec;
       _tabIndex = 5;
     });
   }
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'ExonCore',
-      debugShowCheckedModeBanner: false,
-      theme: ExonTheme.build(scale: widget.targetConfig.scaleMode),
-      home: Builder(builder: _buildStage),
+    return AnimatedBuilder(
+      animation: Listenable.merge(<Listenable>[
+        widget.settingsService,
+        widget.profileService,
+      ]),
+      builder: (BuildContext context, Widget? _) {
+        final AppStrings strings =
+            AppStrings(widget.settingsService.settings.languageCode);
+        return MaterialApp(
+          title: 'ExonCore',
+          debugShowCheckedModeBanner: false,
+          theme: ExonTheme.build(scale: widget.targetConfig.scaleMode),
+          home: Builder(builder: (BuildContext ctx) => _buildStage(ctx, strings)),
+        );
+      },
     );
   }
 
-  Widget _buildStage(BuildContext context) {
+  Widget _buildStage(BuildContext context, AppStrings strings) {
     switch (_stage) {
       case _ShellStage.boot:
         return BootSplashScreen(
@@ -268,11 +305,12 @@ class _ExonAppShellState extends State<ExonAppShell> {
       case _ShellStage.profileSelect:
         return ProfileSelectScreen(
           profileService: widget.profileService,
+          strings: strings,
           onProfileChosen: () {
+            final bool doneBefore =
+                widget.settingsService.settings.onboardingCompleted;
             setState(() {
-              _stage = widget.onboardingMachine.state.isCompleted
-                  ? _ShellStage.home
-                  : _ShellStage.onboarding;
+              _stage = doneBefore ? _ShellStage.home : _ShellStage.onboarding;
             });
           },
         );
@@ -282,6 +320,9 @@ class _ExonAppShellState extends State<ExonAppShell> {
           targetConfig: widget.targetConfig,
           storageRootPath: widget.paths.rootDir.path,
           onCompleted: () async {
+            await widget.settingsService
+                .setLanguage(widget.onboardingMachine.state.languageCode);
+            await widget.settingsService.setOnboardingCompleted(true);
             final String url = widget.onboardingMachine.state.catalogUrl;
             if (url.isNotEmpty) {
               try {
@@ -297,6 +338,8 @@ class _ExonAppShellState extends State<ExonAppShell> {
           targetConfig: widget.targetConfig,
           ffiService: widget.ffiService,
           controllerService: widget.controllerService,
+          settingsService: widget.settingsService,
+          strings: strings,
           saveStatePath: _runningSavePath,
           launchError: _launchError,
           onExit: (int elapsedSec) async {
@@ -317,7 +360,7 @@ class _ExonAppShellState extends State<ExonAppShell> {
         );
       case _ShellStage.home:
         final UserProfile? active = widget.profileService.activeProfile;
-        final String lang = widget.onboardingMachine.state.languageCode;
+        final String lang = widget.settingsService.settings.languageCode;
         return ConsoleDpadScope(
           onPreviousTab: () => _cycleTab(-1),
           onNextTab: () => _cycleTab(1),
@@ -330,9 +373,9 @@ class _ExonAppShellState extends State<ExonAppShell> {
               children: <Widget>[
                 Column(
                   children: <Widget>[
-                    _buildTopBar(context, active),
-                    Expanded(child: _buildTabBody(context, lang)),
-                    _buildLegendBar(),
+                    _buildTopBar(context, active, strings),
+                    Expanded(child: _buildTabBody(context, lang, strings)),
+                    _buildLegendBar(strings),
                   ],
                 ),
                 if (_preparingCoreLabel != null)
@@ -378,7 +421,17 @@ class _ExonAppShellState extends State<ExonAppShell> {
     }
   }
 
-  Widget _buildTopBar(BuildContext context, UserProfile? active) {
+  Widget _buildTopBar(
+    BuildContext context,
+    UserProfile? active,
+    AppStrings strings,
+  ) {
+    final List<_TabDef> tabs = _tabsFor(strings);
+    final bool hasAvatarImg = active != null &&
+        active.avatarImagePath != null &&
+        active.avatarImagePath!.isNotEmpty &&
+        File(active.avatarImagePath!).existsSync();
+
     return Container(
       height: 64,
       padding: const EdgeInsets.symmetric(horizontal: 24),
@@ -413,10 +466,22 @@ class _ExonAppShellState extends State<ExonAppShell> {
           const SizedBox(width: 24),
           const ExonKbdChip(label: 'Q', subtle: true),
           const SizedBox(width: 6),
-          for (int i = 0; i < _tabs.length; i++) _buildTabButton(i),
+          for (int i = 0; i < tabs.length; i++) _buildTabButton(i, tabs[i]),
           const SizedBox(width: 6),
           const ExonKbdChip(label: 'E', subtle: true),
           const Spacer(),
+          if (_availableUpdate != null && _availableUpdate!.hasUpdate)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: InkWell(
+                onTap: () => _openSettings(SettingsSection.updates),
+                borderRadius: BorderRadius.circular(999),
+                child: ExonStatusPill(
+                  label: 'Guncelleme ${_availableUpdate!.latestTag}',
+                  tone: PillTone.ok,
+                ),
+              ),
+            ),
           AnimatedBuilder(
             animation: widget.controllerService,
             builder: (BuildContext _, Widget? __) {
@@ -470,7 +535,7 @@ class _ExonAppShellState extends State<ExonAppShell> {
                       Text(
                         first != null
                             ? '%${(first.progress * 100).round()}'
-                            : 'Indirmeler',
+                            : strings.downloads,
                         style: TextStyle(
                           fontSize: 13,
                           fontFamily: first != null ? 'monospace' : null,
@@ -496,7 +561,7 @@ class _ExonAppShellState extends State<ExonAppShell> {
                 ),
                 const SizedBox(width: 5),
                 Text(
-                  _isOnline ? 'Cevrimici' : 'Cevrimdisi',
+                  _isOnline ? strings.online : strings.offline,
                   style: TextStyle(
                     fontSize: 12.5,
                     color: _isOnline ? ExonColors.textSecondary : ExonColors.err,
@@ -522,24 +587,32 @@ class _ExonAppShellState extends State<ExonAppShell> {
               onTap: () => setState(() => _stage = _ShellStage.profileSelect),
               borderRadius: BorderRadius.circular(999),
               child: Tooltip(
-                message: '${active.displayName} • Profil Degistir',
+                message: '${active.displayName} • ${strings.switchProfile}',
                 child: Container(
-                  width: 32,
-                  height: 32,
+                  width: 34,
+                  height: 34,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: ExonColors.surface2,
+                    color: Color(active.avatarColorHex),
                     border: Border.all(color: ExonColors.line2),
                   ),
+                  clipBehavior: Clip.antiAlias,
                   alignment: Alignment.center,
-                  child: Text(
-                    active.initials,
-                    style: const TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w700,
-                      color: ExonColors.accentText,
-                    ),
-                  ),
+                  child: hasAvatarImg
+                      ? Image.file(
+                          File(active.avatarImagePath!),
+                          fit: BoxFit.cover,
+                          width: 34,
+                          height: 34,
+                        )
+                      : Text(
+                          active.initials,
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
+                            color: Colors.white,
+                          ),
+                        ),
                 ),
               ),
             ),
@@ -548,9 +621,8 @@ class _ExonAppShellState extends State<ExonAppShell> {
     );
   }
 
-  Widget _buildTabButton(int i) {
+  Widget _buildTabButton(int i, _TabDef t) {
     final bool active = i == _tabIndex;
-    final _TabDef t = _tabs[i];
     return InkWell(
       onTap: () => setState(() => _tabIndex = i),
       borderRadius: BorderRadius.circular(6),
@@ -588,7 +660,7 @@ class _ExonAppShellState extends State<ExonAppShell> {
     );
   }
 
-  Widget _buildLegendBar() {
+  Widget _buildLegendBar(AppStrings strings) {
     return Container(
       height: 40,
       padding: const EdgeInsets.symmetric(horizontal: 28),
@@ -600,32 +672,36 @@ class _ExonAppShellState extends State<ExonAppShell> {
         children: <Widget>[
           const ExonKbdChip(label: 'Yon Tuslari'),
           const SizedBox(width: 6),
-          const Text('Gezin',
-              style: TextStyle(fontSize: 12, color: ExonColors.textSecondary)),
+          Text(strings.legendNavigate,
+              style: const TextStyle(
+                  fontSize: 12, color: ExonColors.textSecondary)),
           const Padding(
             padding: EdgeInsets.symmetric(horizontal: 12),
             child: Text('•', style: TextStyle(color: ExonColors.textMuted)),
           ),
           const ExonKbdChip(label: 'Enter'),
           const SizedBox(width: 6),
-          const Text('Sec / Baslat',
-              style: TextStyle(fontSize: 12, color: ExonColors.textSecondary)),
+          Text(strings.legendSelect,
+              style: const TextStyle(
+                  fontSize: 12, color: ExonColors.textSecondary)),
           const Padding(
             padding: EdgeInsets.symmetric(horizontal: 12),
             child: Text('•', style: TextStyle(color: ExonColors.textMuted)),
           ),
           const ExonKbdChip(label: 'Q / E'),
           const SizedBox(width: 6),
-          const Text('Sekme Degistir',
-              style: TextStyle(fontSize: 12, color: ExonColors.textSecondary)),
+          Text(strings.legendTabs,
+              style: const TextStyle(
+                  fontSize: 12, color: ExonColors.textSecondary)),
           const Padding(
             padding: EdgeInsets.symmetric(horizontal: 12),
             child: Text('•', style: TextStyle(color: ExonColors.textMuted)),
           ),
           const ExonKbdChip(label: 'Esc'),
           const SizedBox(width: 6),
-          const Text('Geri',
-              style: TextStyle(fontSize: 12, color: ExonColors.textSecondary)),
+          Text(strings.legendBack,
+              style: const TextStyle(
+                  fontSize: 12, color: ExonColors.textSecondary)),
           const Spacer(),
           Text(
             'ExonCore v${widget.updateService.currentVersion} • ${widget.targetConfig.displayLabel}',
@@ -636,7 +712,7 @@ class _ExonAppShellState extends State<ExonAppShell> {
     );
   }
 
-  Widget _buildTabBody(BuildContext context, String lang) {
+  Widget _buildTabBody(BuildContext context, String lang, AppStrings strings) {
     switch (_tabIndex) {
       case 0:
         return GamesHomeView(
@@ -647,7 +723,7 @@ class _ExonAppShellState extends State<ExonAppShell> {
           languageCode: lang,
           onLaunchGame: _launchGame,
           onOpenDownloads: () => _openDownloadDrawer(context),
-          onOpenSourcesSettings: _openSourcesSettings,
+          onOpenSourcesSettings: () => _openSettings(SettingsSection.sources),
           onOpenInLibrary: (String id) {
             setState(() {
               _librarySelectedId = id;
@@ -665,7 +741,7 @@ class _ExonAppShellState extends State<ExonAppShell> {
           languageCode: lang,
           onLaunchGame: _launchGame,
           onOpenDownloads: () => _openDownloadDrawer(context),
-          onOpenSourcesSettings: _openSourcesSettings,
+          onOpenSourcesSettings: () => _openSettings(SettingsSection.sources),
         );
       case 2:
         return LibraryView(
@@ -698,6 +774,8 @@ class _ExonAppShellState extends State<ExonAppShell> {
         return SettingsView(
           targetConfig: widget.targetConfig,
           paths: widget.paths,
+          settingsService: widget.settingsService,
+          strings: strings,
           catalogService: widget.catalogService,
           coreManager: widget.coreManager,
           updateService: widget.updateService,
@@ -707,6 +785,7 @@ class _ExonAppShellState extends State<ExonAppShell> {
             setState(() => _stage = _ShellStage.onboarding);
           },
           onGoToStore: () => setState(() => _tabIndex = 1),
+          onGoToControllers: () => setState(() => _tabIndex = 4),
         );
     }
   }

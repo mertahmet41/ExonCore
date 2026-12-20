@@ -7,6 +7,7 @@ enum ControllerSlotKind {
 enum ControllerLayoutMode {
   modernGamepad,
   classicArcade,
+  keyboardPc,
   tvRemoteDpad,
 }
 

@@ -77,6 +77,8 @@ class ProfileService extends ChangeNotifier {
   Future<UserProfile> createProfile({
     required String displayName,
     String? pin,
+    int avatarColorHex = 0xFF3B82F6,
+    String? avatarImagePath,
     String preferredControllerMode = 'modern',
   }) async {
     final String clean = displayName.trim();
@@ -88,6 +90,8 @@ class ProfileService extends ChangeNotifier {
       displayName: clean,
       initials: _initialsFromName(clean),
       createdAt: DateTime.now(),
+      avatarColorHex: avatarColorHex,
+      avatarImagePath: avatarImagePath,
       pinHash: (pin != null && pin.isNotEmpty) ? hashPin(pin) : null,
       preferredControllerMode: preferredControllerMode,
     );
@@ -101,6 +105,9 @@ class ProfileService extends ChangeNotifier {
   Future<void> updateProfile({
     required String profileId,
     String? displayName,
+    int? avatarColorHex,
+    String? avatarImagePath,
+    bool clearAvatarImage = false,
     String? newPin,
     bool clearPin = false,
     String? preferredControllerMode,
@@ -115,6 +122,9 @@ class ProfileService extends ChangeNotifier {
     _profiles[idx] = current.copyWith(
       displayName: updatedName,
       initials: _initialsFromName(updatedName),
+      avatarColorHex: avatarColorHex,
+      avatarImagePath: avatarImagePath,
+      clearAvatarImage: clearAvatarImage,
       pinHash: (newPin != null && newPin.isNotEmpty) ? hashPin(newPin) : null,
       clearPin: clearPin,
       preferredControllerMode: preferredControllerMode,

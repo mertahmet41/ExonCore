@@ -71,6 +71,21 @@ class ControllerService extends ChangeNotifier {
     ControlButtonDef(id: 'start', shortLabel: '1P', functionLabel: '1P Baslat', libretroId: 3, defaultKey: '1'),
   ];
 
+  static const List<ControlButtonDef> keyboardButtons = <ControlButtonDef>[
+    ControlButtonDef(id: 'up', shortLabel: 'W', functionLabel: 'Yukari Hareket', libretroId: 4, defaultKey: 'W'),
+    ControlButtonDef(id: 'down', shortLabel: 'S', functionLabel: 'Asagi Hareket', libretroId: 5, defaultKey: 'S'),
+    ControlButtonDef(id: 'left', shortLabel: 'A', functionLabel: 'Sola Hareket', libretroId: 6, defaultKey: 'A'),
+    ControlButtonDef(id: 'right', shortLabel: 'D', functionLabel: 'Saga Hareket', libretroId: 7, defaultKey: 'D'),
+    ControlButtonDef(id: 'a', shortLabel: 'J', functionLabel: 'Ziplama / Onay (B)', libretroId: 0, defaultKey: 'J'),
+    ControlButtonDef(id: 'b', shortLabel: 'K', functionLabel: 'Tekme / Ikincil (A)', libretroId: 8, defaultKey: 'K'),
+    ControlButtonDef(id: 'x', shortLabel: 'U', functionLabel: 'Ates Et / Yumruk (Y)', libretroId: 1, defaultKey: 'U'),
+    ControlButtonDef(id: 'y', shortLabel: 'I', functionLabel: 'Ozel Hareket (X)', libretroId: 9, defaultKey: 'I'),
+    ControlButtonDef(id: 'l1', shortLabel: 'O', functionLabel: 'Sol Omuz (L)', libretroId: 10, defaultKey: 'O'),
+    ControlButtonDef(id: 'r1', shortLabel: 'P', functionLabel: 'Sag Omuz (R)', libretroId: 11, defaultKey: 'P'),
+    ControlButtonDef(id: 'select', shortLabel: 'SHF', functionLabel: 'Select / Jeton', libretroId: 2, defaultKey: 'Shift Right'),
+    ControlButtonDef(id: 'start', shortLabel: 'ENT', functionLabel: 'Baslat / Duraklat', libretroId: 3, defaultKey: 'Enter'),
+  ];
+
   static const List<ControlButtonDef> remoteButtons = <ControlButtonDef>[
     ControlButtonDef(id: 'up', shortLabel: 'UP', functionLabel: 'Yon Yukari', libretroId: 4, defaultKey: 'Arrow Up'),
     ControlButtonDef(id: 'down', shortLabel: 'DN', functionLabel: 'Yon Asagi', libretroId: 5, defaultKey: 'Arrow Down'),
@@ -85,6 +100,8 @@ class ControllerService extends ChangeNotifier {
     switch (mode) {
       case ControllerLayoutMode.classicArcade:
         return arcadeButtons;
+      case ControllerLayoutMode.keyboardPc:
+        return keyboardButtons;
       case ControllerLayoutMode.tvRemoteDpad:
         return remoteButtons;
       case ControllerLayoutMode.modernGamepad:
@@ -109,6 +126,8 @@ class ControllerService extends ChangeNotifier {
             defaultMapForMode(ControllerLayoutMode.modernGamepad),
         ControllerLayoutMode.classicArcade.name:
             defaultMapForMode(ControllerLayoutMode.classicArcade),
+        ControllerLayoutMode.keyboardPc.name:
+            defaultMapForMode(ControllerLayoutMode.keyboardPc),
         ControllerLayoutMode.tvRemoteDpad.name:
             defaultMapForMode(ControllerLayoutMode.tvRemoteDpad),
       };

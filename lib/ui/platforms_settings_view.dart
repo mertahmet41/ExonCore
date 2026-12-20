@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 
 import '../config/build_target.dart';
+import '../i18n/app_strings.dart';
 import '../models/game.dart';
 import '../models/platform_core.dart';
+import '../services/app_settings_service.dart';
 import '../services/core_manager.dart';
 import '../services/storage_paths.dart';
 import '../services/store_catalog_service.dart';
@@ -172,33 +174,40 @@ class _PlatformsViewState extends State<PlatformsView> {
 
 enum SettingsSection {
   general,
+  display,
   sources,
   cores,
   storage,
   updates,
 }
 
-/// Mockup Ayarlar (.set) ile birebir sol menulu 5 bolumlu Ayarlar ekrani.
+/// Mockup Ayarlar (.set) ile birebir sol menulu 6 bolumlu kapsamli Ayarlar ekrani.
 class SettingsView extends StatefulWidget {
   const SettingsView({
     super.key,
     required this.targetConfig,
     required this.paths,
+    required this.settingsService,
+    required this.strings,
     required this.catalogService,
     required this.coreManager,
     required this.updateService,
     required this.onRelaunchOnboarding,
     required this.onGoToStore,
-    this.initialSection = SettingsSection.sources,
+    required this.onGoToControllers,
+    this.initialSection = SettingsSection.general,
   });
 
   final BuildTargetConfig targetConfig;
   final StoragePaths paths;
+  final AppSettingsService settingsService;
+  final AppStrings strings;
   final StoreCatalogService catalogService;
   final CoreManager coreManager;
   final UpdateService updateService;
   final VoidCallback onRelaunchOnboarding;
   final VoidCallback onGoToStore;
+  final VoidCallback onGoToControllers;
   final SettingsSection initialSection;
 
   @override
@@ -213,6 +222,9 @@ class _SettingsViewState extends State<SettingsView> {
   bool _statusErr = false;
   UpdateCheckResult? _updateResult;
   bool _checkingUpdate = false;
+  bool _installingUpdate = false;
+  double _updateProgress = 0;
+  String? _updateProgressText;
 
   @override
   void initState() {
@@ -268,14 +280,44 @@ class _SettingsViewState extends State<SettingsView> {
     });
   }
 
+  Future<void> _installUpdate() async {
+    if (_updateResult == null || !_updateResult!.hasUpdate) return;
+    setState(() {
+      _installingUpdate = true;
+      _updateProgress = 0;
+      _updateProgressText = 'Indirme baslatiliyor...';
+    });
+    try {
+      await widget.updateService.downloadAndInstall(
+        _updateResult!,
+        onProgress: (double p, String text) {
+          if (mounted) {
+            setState(() {
+              _updateProgress = p;
+              _updateProgressText = text;
+            });
+          }
+        },
+      );
+    } catch (e) {
+      if (mounted) {
+        setState(() => _updateProgressText = 'Guncelleme hatasi: $e');
+      }
+    } finally {
+      if (mounted) setState(() => _installingUpdate = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
-      animation: widget.catalogService,
+      animation: Listenable.merge(<Listenable>[
+        widget.catalogService,
+        widget.settingsService,
+      ]),
       builder: (BuildContext context, Widget? _) {
         return Row(
           children: <Widget>[
-            // Sol Dikey Ayarlar Menusu (mockup .set-menu)
             Container(
               width: 268,
               decoration: const BoxDecoration(
@@ -285,15 +327,18 @@ class _SettingsViewState extends State<SettingsView> {
               child: ListView(
                 padding: const EdgeInsets.all(14),
                 children: <Widget>[
-                  _menuItem(SettingsSection.sources, Icons.public,
-                      'ROM Kaynaklari ve Katalog'),
-                  _menuItem(SettingsSection.cores, Icons.memory,
-                      'Sistem Cekirdekleri'),
                   _menuItem(SettingsSection.general, Icons.tune,
-                      'Genel ve Arayuz'),
-                  _menuItem(SettingsSection.storage, Icons.storage, 'Depolama'),
+                      widget.strings.settingsGeneral),
+                  _menuItem(SettingsSection.display, Icons.desktop_windows,
+                      widget.strings.settingsDisplay),
+                  _menuItem(SettingsSection.sources, Icons.public,
+                      widget.strings.settingsSources),
+                  _menuItem(SettingsSection.cores, Icons.memory,
+                      widget.strings.settingsCores),
+                  _menuItem(SettingsSection.storage, Icons.storage,
+                      widget.strings.settingsStorage),
                   _menuItem(SettingsSection.updates, Icons.system_update_alt,
-                      'Sistem ve Guncelleme'),
+                      widget.strings.settingsUpdates),
                 ],
               ),
             ),
@@ -352,6 +397,8 @@ class _SettingsViewState extends State<SettingsView> {
 
   Widget _buildSection() {
     switch (_section) {
+      case SettingsSection.display:
+        return _buildDisplaySection();
       case SettingsSection.sources:
         return _buildSourcesSection();
       case SettingsSection.cores:
@@ -728,12 +775,13 @@ class _SettingsViewState extends State<SettingsView> {
   }
 
   Widget _buildGeneralSection() {
+    final AppSettings st = widget.settingsService.settings;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        const Text(
-          'Genel ve Arayuz',
-          style: TextStyle(
+        Text(
+          widget.strings.settingsGeneral,
+          style: const TextStyle(
             fontSize: 24,
             fontWeight: FontWeight.w800,
             color: ExonColors.textPrimary,
@@ -741,16 +789,224 @@ class _SettingsViewState extends State<SettingsView> {
         ),
         const SizedBox(height: 6),
         Text(
-          'Bu kurulum ${widget.targetConfig.displayLabel} icin sabit yapilandirilmistir.',
+          'Hedef: ${widget.targetConfig.displayLabel} — Tum degisiklikler aninda kaydedilir.',
           style: const TextStyle(color: ExonColors.textSecondary),
         ),
-        const SizedBox(height: 24),
-        OutlinedButton.icon(
-          onPressed: widget.onRelaunchOnboarding,
-          icon: const Icon(Icons.replay, size: 18),
-          label: const Text('Kurulum Sihirbazini Tekrar Calistir'),
+        const SizedBox(height: 22),
+        _optRow(
+          'Arayuz Dili / Interface Language',
+          'Secilen dil tum sekmelerde, menulerde ve metadata cevirisinde anlik etki eder.',
+          Wrap(
+            spacing: 8,
+            children: <Widget>[
+              ChoiceChip(
+                label: const Text('Turkce'),
+                selected: st.languageCode == 'tr',
+                onSelected: (_) => widget.settingsService.setLanguage('tr'),
+              ),
+              ChoiceChip(
+                label: const Text('English'),
+                selected: st.languageCode == 'en',
+                onSelected: (_) => widget.settingsService.setLanguage('en'),
+              ),
+            ],
+          ),
+        ),
+        _optRow(
+          'Oyundan Cikarken Otomatik Kaydet',
+          'Oturum kapatilirken Slot 1 uzerine otomatik hizli kayit alir.',
+          Switch(
+            value: st.autoSaveOnExit,
+            onChanged: (bool v) => widget.settingsService
+                .update(st.copyWith(autoSaveOnExit: v)),
+          ),
+        ),
+        _optRow(
+          'Ihtiyac Aninda Otomatik Cekirdek Indirme',
+          'Yuklu olmayan bir platformun oyunu acildiginda ilgili libretro cekirdegini indirir.',
+          Switch(
+            value: st.autoCoreDownload,
+            onChanged: (bool v) => widget.settingsService
+                .update(st.copyWith(autoCoreDownload: v)),
+          ),
+        ),
+        _optRow(
+          'Kontrolcu ve Klavye Profilleri',
+          'Gamepad, Atari Kolu ve PC Klavye tus atamalarini duzenleyin.',
+          OutlinedButton.icon(
+            onPressed: widget.onGoToControllers,
+            icon: const Icon(Icons.sports_esports_outlined, size: 18),
+            label: Text(widget.strings.tabControllers),
+          ),
+        ),
+        _optRow(
+          'Hizli Baslangic Sihirbazi',
+          'Ilk acilis kurulum sihirbazini istege bagli olarak yeniden calistirin.',
+          OutlinedButton.icon(
+            onPressed: widget.onRelaunchOnboarding,
+            icon: const Icon(Icons.replay, size: 18),
+            label: const Text('Kurulum Sihirbazini Tekrar Calistir'),
+          ),
         ),
       ],
+    );
+  }
+
+  Widget _buildDisplaySection() {
+    final AppSettings st = widget.settingsService.settings;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Text(
+          widget.strings.settingsDisplay,
+          style: const TextStyle(
+            fontSize: 24,
+            fontWeight: FontWeight.w800,
+            color: ExonColors.textPrimary,
+          ),
+        ),
+        const SizedBox(height: 6),
+        const Text(
+          'Oyun baslatma boyutu, en-boy orani ve goruntu filtreleri dogrudan oyun ekranina uygulanir.',
+          style: TextStyle(color: ExonColors.textSecondary),
+        ),
+        const SizedBox(height: 22),
+        _optRow(
+          'Ekran Modu',
+          'Oyunun acilis pencere davranisi.',
+          Wrap(
+            spacing: 8,
+            children: <Widget>[
+              ChoiceChip(
+                label: const Text('Tam Ekran'),
+                selected: st.displayMode == GameDisplayMode.fullscreen,
+                onSelected: (_) => widget.settingsService
+                    .setDisplayMode(GameDisplayMode.fullscreen),
+              ),
+              ChoiceChip(
+                label: const Text('Cercevesiz'),
+                selected: st.displayMode == GameDisplayMode.borderless,
+                onSelected: (_) => widget.settingsService
+                    .setDisplayMode(GameDisplayMode.borderless),
+              ),
+              ChoiceChip(
+                label: const Text('Pencere'),
+                selected: st.displayMode == GameDisplayMode.windowed,
+                onSelected: (_) => widget.settingsService
+                    .setDisplayMode(GameDisplayMode.windowed),
+              ),
+            ],
+          ),
+        ),
+        _optRow(
+          'En-Boy Orani',
+          'Klasik 4:3, genis 16:9 veya tum ekrana sigdirma.',
+          Wrap(
+            spacing: 8,
+            children: <Widget>[
+              ChoiceChip(
+                label: const Text('Orijinal 4:3'),
+                selected: st.aspectRatio == GameAspectRatio.original4x3,
+                onSelected: (_) => widget.settingsService
+                    .setAspectRatio(GameAspectRatio.original4x3),
+              ),
+              ChoiceChip(
+                label: const Text('Genis 16:9'),
+                selected: st.aspectRatio == GameAspectRatio.wide16x9,
+                onSelected: (_) => widget.settingsService
+                    .setAspectRatio(GameAspectRatio.wide16x9),
+              ),
+              ChoiceChip(
+                label: const Text('Ekrana Sigdir'),
+                selected: st.aspectRatio == GameAspectRatio.fillScreen,
+                onSelected: (_) => widget.settingsService
+                    .setAspectRatio(GameAspectRatio.fillScreen),
+              ),
+            ],
+          ),
+        ),
+        _optRow(
+          'Goruntu Olcekleme / Filtre',
+          'Piksel sanati icin keskin veya klasik CRT tarama cizgileri.',
+          Wrap(
+            spacing: 8,
+            children: <Widget>[
+              ChoiceChip(
+                label: const Text('Keskin Piksel'),
+                selected: st.videoFilter == GameVideoFilter.sharpPixel,
+                onSelected: (_) => widget.settingsService
+                    .setVideoFilter(GameVideoFilter.sharpPixel),
+              ),
+              ChoiceChip(
+                label: const Text('Yumusatilmis'),
+                selected: st.videoFilter == GameVideoFilter.smoothBilinear,
+                onSelected: (_) => widget.settingsService
+                    .setVideoFilter(GameVideoFilter.smoothBilinear),
+              ),
+              ChoiceChip(
+                label: const Text('Klasik CRT'),
+                selected: st.videoFilter == GameVideoFilter.crtScanlines,
+                onSelected: (_) => widget.settingsService
+                    .setVideoFilter(GameVideoFilter.crtScanlines),
+              ),
+            ],
+          ),
+        ),
+        _optRow(
+          'Pencere Cozunurlugu',
+          'Pencere modunda tercih edilen varsayilan boyut.',
+          Wrap(
+            spacing: 8,
+            children: <Widget>[
+              for (final String r in const <String>['1280x720', '1600x900', '1920x1080'])
+                ChoiceChip(
+                  label: Text(r),
+                  selected: st.windowResolution == r,
+                  onSelected: (_) =>
+                      widget.settingsService.setWindowResolution(r),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _optRow(String title, String subtitle, Widget control) {
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 16),
+      decoration: const BoxDecoration(
+        border: Border(bottom: BorderSide(color: ExonColors.line)),
+      ),
+      child: Row(
+        children: <Widget>[
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: ExonColors.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  subtitle,
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    color: ExonColors.textMuted,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 24),
+          control,
+        ],
+      ),
     );
   }
 
@@ -819,27 +1075,84 @@ class _SettingsViewState extends State<SettingsView> {
               : 'GitHub Releases Guncelleme Kontrol Et'),
         ),
         if (_updateResult != null) ...<Widget>[
-          const SizedBox(height: 14),
-          Text(
-            _updateResult!.error != null
-                ? 'Hata: ${_updateResult!.error}'
-                : _updateResult!.hasUpdate
-                    ? 'Yeni surum hazir: ${_updateResult!.latestTag}'
-                    : 'Uygulamaniz guncel (v${widget.updateService.currentVersion}).',
-            style: TextStyle(
-              color: _updateResult!.hasUpdate
-                  ? ExonColors.ok
-                  : ExonColors.textSecondary,
+          const SizedBox(height: 16),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: ExonColors.surface,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: _updateResult!.hasUpdate
+                    ? ExonColors.ok
+                    : ExonColors.line,
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  _updateResult!.error != null
+                      ? 'Baglanti / Kontrol Hatasi: ${_updateResult!.error}'
+                      : _updateResult!.hasUpdate
+                          ? 'Yeni Surum Mevcut: ${_updateResult!.latestTag}'
+                          : 'Uygulamaniz guncel (v${widget.updateService.currentVersion}).',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: _updateResult!.hasUpdate
+                        ? ExonColors.ok
+                        : _updateResult!.error != null
+                            ? ExonColors.err
+                            : ExonColors.textPrimary,
+                  ),
+                ),
+                if (_updateResult!.hasUpdate &&
+                    (_updateResult!.releaseNotes ?? '').isNotEmpty) ...<Widget>[
+                  const SizedBox(height: 10),
+                  Text(
+                    _updateResult!.releaseNotes!,
+                    maxLines: 8,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      color: ExonColors.textSecondary,
+                      height: 1.5,
+                    ),
+                  ),
+                ],
+                if (_updateProgressText != null) ...<Widget>[
+                  const SizedBox(height: 12),
+                  LinearProgressIndicator(
+                    value: _updateProgress > 0 ? _updateProgress : null,
+                    minHeight: 4,
+                    backgroundColor: ExonColors.line,
+                    valueColor:
+                        const AlwaysStoppedAnimation<Color>(ExonColors.accent),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    _updateProgressText!,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: ExonColors.accentText,
+                    ),
+                  ),
+                ],
+                if (_updateResult!.hasUpdate) ...<Widget>[
+                  const SizedBox(height: 12),
+                  ElevatedButton.icon(
+                    onPressed: _installingUpdate ? null : _installUpdate,
+                    icon: const Icon(Icons.download, size: 18),
+                    label: Text(
+                      _installingUpdate
+                          ? 'Indiriliyor...'
+                          : 'Indir ve Guncelle (${widget.targetConfig.releaseAssetName})',
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
-          if (_updateResult!.hasUpdate) ...<Widget>[
-            const SizedBox(height: 10),
-            OutlinedButton(
-              onPressed: () =>
-                  widget.updateService.downloadAndInstall(_updateResult!),
-              child: const Text('Indir ve Kur'),
-            ),
-          ],
         ],
       ],
     );

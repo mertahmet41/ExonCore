@@ -122,6 +122,7 @@ class GameEntry {
   }
 
   GameEntry copyWith({
+    ExonPlatform? platform,
     String? localRomPath,
     bool? isInstalled,
     GameMediaCache? media,
@@ -129,7 +130,7 @@ class GameEntry {
     return GameEntry(
       id: id,
       title: title,
-      platform: platform,
+      platform: platform ?? this.platform,
       genre: genre,
       year: year,
       sizeBytes: sizeBytes,

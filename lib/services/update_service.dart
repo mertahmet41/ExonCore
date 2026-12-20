@@ -124,28 +124,55 @@ class UpdateService {
     }
   }
 
-  /// Paketi indirir, SHA256SUMS.txt varsa dogrular ve hedef platformun
-  /// kurulum akisini baslatir.
-  Future<File> downloadAndInstall(UpdateCheckResult result) async {
+  /// Paketi streamed olarak indirir (canli ilerleme bildirir), SHA256SUMS.txt
+  /// varsa dogrular ve hedef platformun kurulum akisini baslatir.
+  Future<File> downloadAndInstall(
+    UpdateCheckResult result, {
+    void Function(double progress, String statusText)? onProgress,
+  }) async {
     if (result.assetDownloadUrl == null) {
       throw StateError('Guncelleme paketi URL adresi bulunamadi.');
     }
-    final Directory dir = Directory(p.join(_paths.tempDownloadsRoot.path, 'updates'));
+    final Directory dir =
+        Directory(p.join(_paths.tempDownloadsRoot.path, 'updates'));
     await dir.create(recursive: true);
     final File outFile = File(p.join(dir.path, targetConfig.releaseAssetName));
 
-    final http.Response pkgRes = await _http
-        .get(Uri.parse(result.assetDownloadUrl!))
-        .timeout(const Duration(minutes: 5));
-    if (pkgRes.statusCode < 200 || pkgRes.statusCode >= 300) {
-      throw HttpException('Paket indirilemedi: HTTP ${pkgRes.statusCode}');
+    onProgress?.call(0.0, 'Guncelleme paketi indiriliyor...');
+    final http.Request req =
+        http.Request('GET', Uri.parse(result.assetDownloadUrl!));
+    req.headers[HttpHeaders.userAgentHeader] = 'ExonCore-Updater';
+    final http.StreamedResponse resp =
+        await _http.send(req).timeout(const Duration(seconds: 30));
+    if (resp.statusCode < 200 || resp.statusCode >= 300) {
+      throw HttpException('Paket indirilemedi: HTTP ${resp.statusCode}');
     }
-    await outFile.writeAsBytes(pkgRes.bodyBytes, flush: true);
+
+    final int total = resp.contentLength ?? 0;
+    int received = 0;
+    final IOSink sink = outFile.openWrite();
+    await for (final List<int> chunk in resp.stream) {
+      sink.add(chunk);
+      received += chunk.length;
+      if (total > 0) {
+        final double pct = (received / total).clamp(0.0, 1.0);
+        final String mbDone = (received / (1024 * 1024)).toStringAsFixed(1);
+        final String mbTot = (total / (1024 * 1024)).toStringAsFixed(1);
+        onProgress?.call(
+          pct,
+          'Indiriliyor: $mbDone / $mbTot MB (%${(pct * 100).round()})',
+        );
+      }
+    }
+    await sink.flush();
+    await sink.close();
 
     if (result.checksumsUrl != null) {
+      onProgress?.call(1.0, 'SHA-256 butunlugu dogrulaniyor...');
       await _verifyChecksum(outFile, result.checksumsUrl!);
     }
 
+    onProgress?.call(1.0, 'Kurulum baslatiliyor...');
     if (Platform.isWindows) {
       await _triggerWindowsSelfUpdate(outFile);
     } else if (Platform.isAndroid) {

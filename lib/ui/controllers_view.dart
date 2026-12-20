@@ -27,12 +27,28 @@ class _ControllersViewState extends State<ControllersView> {
   String? _assigningBtnId;
   String? _lastHitBtnId;
   String? _lastHitKey;
-  final FocusNode _keyFocus = FocusNode();
+
+  @override
+  void initState() {
+    super.initState();
+    HardwareKeyboard.instance.addHandler(_handleHardwareKey);
+  }
 
   @override
   void dispose() {
-    _keyFocus.dispose();
+    HardwareKeyboard.instance.removeHandler(_handleHardwareKey);
     super.dispose();
+  }
+
+  bool _handleHardwareKey(KeyEvent event) {
+    if (!mounted || event is! KeyDownEvent) return false;
+    final List<ControllerSlot> slots = widget.controllerService.slots;
+    if (slots.isEmpty) return false;
+    final ControllerSlot slot = slots.firstWhere(
+      (ControllerSlot s) => s.id == _selectedSlotId,
+      orElse: () => slots.first,
+    );
+    return _onKey(event, slot);
   }
 
   String _keyLabelFromEvent(KeyEvent event) {
@@ -41,14 +57,13 @@ class _ControllersViewState extends State<ControllersView> {
     return event.logicalKey.debugName ?? 'Key';
   }
 
-  void _onKey(KeyEvent event, ControllerSlot slot) {
-    if (event is! KeyDownEvent) return;
+  bool _onKey(KeyEvent event, ControllerSlot slot) {
     final String keyLabel = _keyLabelFromEvent(event);
 
     if (_assigningBtnId != null) {
       if (event.logicalKey == LogicalKeyboardKey.escape) {
         setState(() => _assigningBtnId = null);
-        return;
+        return true;
       }
       final String targetBtn = _assigningBtnId!;
       setState(() {
@@ -61,7 +76,7 @@ class _ControllersViewState extends State<ControllersView> {
         buttonId: targetBtn,
         keyLabel: keyLabel,
       );
-      return;
+      return true;
     }
 
     // Canli giris testi
@@ -73,9 +88,10 @@ class _ControllersViewState extends State<ControllersView> {
           _lastHitBtnId = b.id;
           _lastHitKey = keyLabel;
         });
-        break;
+        return false;
       }
     }
+    return false;
   }
 
   @override
@@ -92,12 +108,8 @@ class _ControllersViewState extends State<ControllersView> {
         final List<ControlButtonDef> defs =
             ControllerService.buttonsForMode(slot.mode);
 
-        return KeyboardListener(
-          focusNode: _keyFocus,
-          autofocus: true,
-          onKeyEvent: (KeyEvent e) => _onKey(e, slot),
-          child: Row(
-            children: <Widget>[
+        return Row(
+          children: <Widget>[
               // Sol: 5 Gamepad + 2 TV Kumandasi slotlari
               Container(
                 width: 280,
@@ -210,6 +222,20 @@ class _ControllersViewState extends State<ControllersView> {
                                       );
                                     },
                                   ),
+                                  const SizedBox(width: 4),
+                                  _modeSwitchBtn(
+                                    label: 'Klavye (PC)',
+                                    icon: Icons.keyboard_outlined,
+                                    selected: slot.mode ==
+                                        ControllerLayoutMode.keyboardPc,
+                                    onTap: () {
+                                      setState(() => _assigningBtnId = null);
+                                      widget.controllerService.setSlotMode(
+                                        slot.id,
+                                        ControllerLayoutMode.keyboardPc,
+                                      );
+                                    },
+                                  ),
                                 ],
                               ),
                             )
@@ -258,9 +284,13 @@ class _ControllersViewState extends State<ControllersView> {
                                               ? 'ATARI KOLU / ARCADE SEMASI'
                                               : slot.mode ==
                                                       ControllerLayoutMode
-                                                          .tvRemoteDpad
-                                                  ? 'TV KUMANDASI SEMASI'
-                                                  : 'MODERN GAMEPAD SEMASI',
+                                                          .keyboardPc
+                                                  ? 'PC KLAVYE SEMASI (WASD + J/K/U/I)'
+                                                  : slot.mode ==
+                                                          ControllerLayoutMode
+                                                              .tvRemoteDpad
+                                                      ? 'TV KUMANDASI SEMASI'
+                                                      : 'MODERN GAMEPAD SEMASI',
                                           style: const TextStyle(
                                             fontSize: 11,
                                             letterSpacing: 1.5,
@@ -342,7 +372,6 @@ class _ControllersViewState extends State<ControllersView> {
                                     return InkWell(
                                       onTap: () {
                                         setState(() => _assigningBtnId = b.id);
-                                        _keyFocus.requestFocus();
                                       },
                                       borderRadius: BorderRadius.circular(6),
                                       child: Container(
@@ -443,7 +472,6 @@ class _ControllersViewState extends State<ControllersView> {
                 ),
               ),
             ],
-          ),
         );
       },
     );
@@ -483,7 +511,9 @@ class _ControllersViewState extends State<ControllersView> {
                       ? Icons.settings_remote
                       : s.mode == ControllerLayoutMode.classicArcade
                           ? Icons.gamepad_outlined
-                          : Icons.sports_esports_outlined,
+                          : s.mode == ControllerLayoutMode.keyboardPc
+                              ? Icons.keyboard_outlined
+                              : Icons.sports_esports_outlined,
                   size: 18,
                   color: selected
                       ? ExonColors.accentText
@@ -506,9 +536,11 @@ class _ControllersViewState extends State<ControllersView> {
                     Text(
                       s.mode == ControllerLayoutMode.classicArcade
                           ? 'Atari Kolu (Arcade)'
-                          : s.mode == ControllerLayoutMode.tvRemoteDpad
-                              ? 'TV Kumandasi'
-                              : 'Modern Gamepad',
+                          : s.mode == ControllerLayoutMode.keyboardPc
+                              ? 'Klavye (PC)'
+                              : s.mode == ControllerLayoutMode.tvRemoteDpad
+                                  ? 'TV Kumandasi'
+                                  : 'Modern Gamepad',
                       style: const TextStyle(
                         fontSize: 11,
                         color: ExonColors.textMuted,
@@ -600,6 +632,35 @@ class _ControllerDiagramPainter extends CustomPainter {
 
     final double cx = size.width / 2;
     final double cy = size.height / 2;
+
+    if (mode == ControllerLayoutMode.keyboardPc) {
+      // PC Klavye semasi: Sol W/A/S/D yon blogu + Sag J/K/U/I + O/P + Shift/Enter
+      final RRect kb = RRect.fromRectAndRadius(
+        Rect.fromCenter(center: Offset(cx, cy), width: 440, height: 210),
+        const Radius.circular(12),
+      );
+      canvas.drawRRect(kb, bodyPaint);
+      canvas.drawRRect(kb, borderPaint);
+
+      // Sol W/A/S/D
+      _drawRectBtn(canvas, Rect.fromCenter(center: Offset(cx - 132, cy - 34), width: 40, height: 36), 'up', 'W');
+      _drawRectBtn(canvas, Rect.fromCenter(center: Offset(cx - 176, cy + 8), width: 40, height: 36), 'left', 'A');
+      _drawRectBtn(canvas, Rect.fromCenter(center: Offset(cx - 132, cy + 8), width: 40, height: 36), 'down', 'S');
+      _drawRectBtn(canvas, Rect.fromCenter(center: Offset(cx - 88, cy + 8), width: 40, height: 36), 'right', 'D');
+
+      // Sag aksiyon tuslari (U/I/O/P ve J/K)
+      _drawRectBtn(canvas, Rect.fromCenter(center: Offset(cx + 42, cy - 34), width: 40, height: 36), 'x', 'U');
+      _drawRectBtn(canvas, Rect.fromCenter(center: Offset(cx + 86, cy - 34), width: 40, height: 36), 'y', 'I');
+      _drawRectBtn(canvas, Rect.fromCenter(center: Offset(cx + 130, cy - 34), width: 40, height: 36), 'l1', 'O');
+      _drawRectBtn(canvas, Rect.fromCenter(center: Offset(cx + 174, cy - 34), width: 40, height: 36), 'r1', 'P');
+      _drawRectBtn(canvas, Rect.fromCenter(center: Offset(cx + 58, cy + 8), width: 40, height: 36), 'a', 'J');
+      _drawRectBtn(canvas, Rect.fromCenter(center: Offset(cx + 102, cy + 8), width: 40, height: 36), 'b', 'K');
+
+      // Alt Select / Start
+      _drawRectBtn(canvas, Rect.fromCenter(center: Offset(cx - 56, cy + 62), width: 92, height: 32), 'select', 'SHIFT');
+      _drawRectBtn(canvas, Rect.fromCenter(center: Offset(cx + 112, cy + 62), width: 108, height: 32), 'start', 'ENTER');
+      return;
+    }
 
     if (mode == ControllerLayoutMode.tvRemoteDpad) {
       final RRect remote = RRect.fromRectAndRadius(

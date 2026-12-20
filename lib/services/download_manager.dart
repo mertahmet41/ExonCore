@@ -26,7 +26,11 @@ class DownloadManager extends ChangeNotifier {
   final StoragePaths _paths;
   final http.Client _http;
   final int maxConcurrent;
-  final void Function(DownloadTask task, String resolvedFilePath)? onTaskCompleted;
+  final void Function(
+    DownloadTask task,
+    String resolvedFilePath,
+    ExonPlatform resolvedPlatform,
+  )? onTaskCompleted;
 
   final List<DownloadTask> _queue = <DownloadTask>[];
   final Map<String, _ActiveTransfer> _active = <String, _ActiveTransfer>{};
@@ -298,8 +302,9 @@ class DownloadManager extends ChangeNotifier {
       final File target = File(initial.targetPath);
       await target.parent.create(recursive: true);
       String resolvedPath = target.path;
+      ExonPlatform resolvedPlatform = initial.platform;
 
-      if (initial.extractZip) {
+      if (initial.type == DownloadItemType.core && initial.extractZip) {
         _updateTask(
           initial.id,
           (DownloadTask t) => t.copyWith(status: DownloadStatus.extracting),
@@ -311,6 +316,19 @@ class DownloadManager extends ChangeNotifier {
           type: initial.type,
         );
         await part.delete();
+      } else if (initial.type == DownloadItemType.rom &&
+          target.path.toLowerCase().endsWith('.zip')) {
+        // ZIP icerigini denetle: icinde konsol ROM'u (.nes/.sfc/.gba/.md/.a26 vb.)
+        // varsa gercek platform klasorune cikar; yoksa (gercek FBNeo/MAME romseti)
+        // ZIP'i ACMA ve orijinal kisa romset adiyla /roms/arcade/ icine tasi!
+        _updateTask(
+          initial.id,
+          (DownloadTask t) => t.copyWith(status: DownloadStatus.extracting),
+        );
+        final _ZipInspectionResult inspected =
+            await _inspectAndPlaceRomZip(part, target, initial.platform);
+        resolvedPath = inspected.resolvedPath;
+        resolvedPlatform = inspected.resolvedPlatform;
       } else {
         if (await target.exists()) await target.delete();
         await part.rename(target.path);
@@ -328,7 +346,7 @@ class DownloadManager extends ChangeNotifier {
 
       final DownloadTask? finished = taskById(initial.id);
       if (finished != null) {
-        onTaskCompleted?.call(finished, resolvedPath);
+        onTaskCompleted?.call(finished, resolvedPath, resolvedPlatform);
       }
       _completeWaiters(initial.id, resolvedPath);
     } on SocketException {
@@ -391,6 +409,60 @@ class DownloadManager extends ChangeNotifier {
     return firstExtracted ?? expectedTarget.path;
   }
 
+  Future<_ZipInspectionResult> _inspectAndPlaceRomZip(
+    File partFile,
+    File initialTarget,
+    ExonPlatform initialPlatform,
+  ) async {
+    try {
+      final InputFileStream inputStream = InputFileStream(partFile.path);
+      final Archive archive = ZipDecoder().decodeBuffer(inputStream);
+
+      ArchiveFile? consoleRomEntry;
+      ExonPlatform? detectedConsolePlatform;
+      for (final ArchiveFile entry in archive) {
+        if (!entry.isFile) continue;
+        final String name = p.basename(entry.name);
+        final PlatformSpec? spec = PlatformCatalog.detectFromFilename(name);
+        if (spec != null && spec.platform != ExonPlatform.arcade) {
+          consoleRomEntry = entry;
+          detectedConsolePlatform = spec.platform;
+          break;
+        }
+      }
+
+      if (consoleRomEntry != null && detectedConsolePlatform != null) {
+        final Directory realDir = _paths.romsDirFor(detectedConsolePlatform);
+        await realDir.create(recursive: true);
+        final String outPath =
+            p.join(realDir.path, p.basename(consoleRomEntry.name));
+        final OutputFileStream outStream = OutputFileStream(outPath);
+        consoleRomEntry.writeContent(outStream);
+        await outStream.close();
+        await inputStream.close();
+        await partFile.delete();
+        return _ZipInspectionResult(
+          resolvedPath: outPath,
+          resolvedPlatform: detectedConsolePlatform,
+        );
+      }
+      await inputStream.close();
+    } catch (_) {
+      // ZIP okunamazsa orijinal dosyayi oldugu gibi tasi
+    }
+
+    // Gercek Arcade/FBNeo romseti: ZIP acilmadan, orijinal dosya adiyla saklanir.
+    final Directory arcadeDir = _paths.romsDirFor(initialPlatform);
+    await arcadeDir.create(recursive: true);
+    final File dest = File(p.join(arcadeDir.path, p.basename(initialTarget.path)));
+    if (await dest.exists()) await dest.delete();
+    await partFile.rename(dest.path);
+    return _ZipInspectionResult(
+      resolvedPath: dest.path,
+      resolvedPlatform: initialPlatform,
+    );
+  }
+
   void _updateTask(String id, DownloadTask Function(DownloadTask) transform) {
     final int idx = _queue.indexWhere((DownloadTask t) => t.id == id);
     if (idx < 0) return;
@@ -403,4 +475,13 @@ class _ActiveTransfer {
   bool cancelled = false;
   StreamSubscription<List<int>>? subscription;
   IOSink? sink;
+}
+
+class _ZipInspectionResult {
+  const _ZipInspectionResult({
+    required this.resolvedPath,
+    required this.resolvedPlatform,
+  });
+  final String resolvedPath;
+  final ExonPlatform resolvedPlatform;
 }

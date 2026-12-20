@@ -2,6 +2,16 @@
 
 Tum onemli degisiklikler bu dosyada Semantik Surumleme (`vMAJOR.MINOR.PATCH`) standardina gore belgelenir.
 
+## [0.1.5] - 2026-12-20
+
+### Eklenenler ve Kok Neden Duzeltmeleri
+- **FBNeo Romset Korumasi**: ZIP icerigi denetlenerek konsol ROM'lari dogru platforma cikarilir; gercek FBNeo romsetleri acilmadan kisa adiyla saklanir.
+- **Oyun Ekran / Goruntu Ayarlari**: Kucuk pencere sorunu (`RawImage` tam boyut) giderildi; Tam Ekran/Cercevesiz/Pencere, 4:3/16:9/Doldur ve Keskin/Yumusak/CRT ayarlari kalici hale getirildi.
+- **Hizli Baslangic Kaliciligi**: `settings.json` icinde `onboardingCompleted` saklanir; yalnizca ilk acilista gorunur.
+- **Netflix Tarzi Profil Secimi**: Avatar rengi, profil fotografi, isim ve PIN duzenleme destekli modern profil ekrani.
+- **Gercek TR/EN Dil Ayari ve 6 Bolumlu Ayarlar**: `AppSettingsService` + `AppStrings` ile anlik dil degisimi ve canli ilerlemeli GitHub Releases guncelleme sistemi.
+- **PC Klavye Modu ve `HardwareKeyboard` Duzeltmesi**: Kontrolculere `Klavye (PC)` modu eklendi, focus kaybi olmadan tus atama ve emulatore iletim saglandi.
+
 ## [0.1.4] - 2026-12-20
 
 ### E2E Dogrulama ve Kok Neden Duzeltmeleri
