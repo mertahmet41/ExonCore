@@ -39,7 +39,7 @@ void main() {
     expect(s2.settings.aspectRatio, GameAspectRatio.wide16x9);
     expect(s2.settings.videoFilter, GameVideoFilter.crtScanlines);
 
-    expect(const AppStrings('tr').tabStore, 'Magaza');
+    expect(const AppStrings('tr').tabStore, 'Mağaza');
     expect(const AppStrings('en').tabStore, 'Store');
   });
 

@@ -83,9 +83,9 @@ void main() {
     final PlatformSpec c64 = PlatformCatalog.byPlatform(ExonPlatform.c64);
     expect(c64.coreId, equals('vice_x64_libretro'));
     expect(c64.dirName, equals('c64'));
-    expect(c64.extensions, contains('.d64'));
-    expect(c64.extensions, contains('.prg'));
-    expect(c64.extensions, contains('.crt'));
+    expect(c64.extensions, contains('d64'));
+    expect(c64.extensions, contains('prg'));
+    expect(c64.extensions, contains('crt'));
 
     expect(
       StoreCatalogService.detectPlatformSmart('Boulder_Dash.d64'),
