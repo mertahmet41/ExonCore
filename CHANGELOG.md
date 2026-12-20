@@ -2,6 +2,13 @@
 
 Tum onemli degisiklikler bu dosyada Semantik Surumleme (`vMAJOR.MINOR.PATCH`) standardina gore belgelenir.
 
+## [0.1.4] - 2026-12-20
+
+### E2E Dogrulama ve Kok Neden Duzeltmeleri
+- **Native 8/8 Cekirdek E2E Testi**: `exon_bridge_e2e.exe` ile 8/8 libretro cekirdegi gercek `exon_bridge.dll` uzerinden yuklenip NES & Atari 2600 ROM'lariyla kare, ses ve SaveState dogrulandi.
+- **Libretro Kapak/Snap Duzeltmesi**: 404 donen `thumbnails.libretro.com` yolu yerine 8/8 dogrulanmis `raw.githubusercontent.com/libretro-thumbnails/.../master/` kullanildi.
+- **Archive.org Gercek Metadata + Arama**: Gercek aciklama, yil, gelistirici, tur ve kapak URL'si (`archive.org/services/img/`) cekilir; Magaza arama cubugu her zaman gorunur.
+
 ## [0.1.3] - 2026-12-20
 
 ### Kok Neden Duzeltmeleri

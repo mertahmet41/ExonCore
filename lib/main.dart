@@ -15,7 +15,7 @@ import 'services/store_catalog_service.dart';
 import 'services/update_service.dart';
 import 'ui/app_shell.dart';
 
-const String kAppVersion = '0.1.3';
+const String kAppVersion = '0.1.4';
 const String kGithubOwner = String.fromEnvironment(
   'EXON_GH_OWNER',
   defaultValue: 'mertahmet41',

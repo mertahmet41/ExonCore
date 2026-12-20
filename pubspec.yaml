@@ -1,7 +1,7 @@
 name: exoncore
 description: ExonCore — Cok Platformlu (Android, Android TV, Windows) Native Konsol Kabugu ve Moduler Libretro Emulasyon Platformu
 publish_to: 'none'
-version: 0.1.3+4
+version: 0.1.4+5
 
 environment:
   sdk: '>=3.4.0 <4.0.0'

@@ -551,6 +551,17 @@ class StoreCatalogService extends ChangeNotifier {
   ) {
     int added = 0;
     final String identifier = _archiveIdentifier(sourceUri);
+    final Map<String, dynamic> meta =
+        (decoded['metadata'] as Map<String, dynamic>?) ?? <String, dynamic>{};
+    final String metaDesc = _stripHtml(_asText(meta['description']));
+    final String metaCreator = _asText(meta['creator']);
+    final int? metaYear = _extractYear(_asText(meta['date'])) ??
+        _extractYear(_asText(meta['year']));
+    final List<String> metaSubjects = _asStringList(meta['subject']);
+    final String metaGenre =
+        metaSubjects.isNotEmpty ? metaSubjects.first : 'Klasik';
+    final String archiveCover = 'https://archive.org/services/img/$identifier';
+
     final List<dynamic> files =
         (decoded['files'] as List<dynamic>?) ?? <dynamic>[];
     for (final dynamic f in files) {
@@ -558,7 +569,7 @@ class StoreCatalogService extends ChangeNotifier {
       final String name = (f['name'] as String?) ?? '';
       if (name.isEmpty) continue;
       final ExonPlatform? plat = forcedPlatform ??
-          detectPlatformSmart(name, contextUrl: sourceUri.toString());
+          detectPlatformSmart(name, contextUrl: '${sourceUri.toString()} $metaDesc');
       if (plat == null) continue;
       final PlatformSpec spec = PlatformCatalog.byPlatform(plat);
       final String title = cleanRomTitle(name);
@@ -577,15 +588,17 @@ class StoreCatalogService extends ChangeNotifier {
           id: id,
           title: title,
           platform: plat,
-          genre: 'Klasik',
-          year: _extractYear(name) ?? 1990,
+          genre: metaGenre,
+          year: _extractYear(name) ?? metaYear ?? 1990,
           sizeBytes: size,
           fileName: p.basename(name),
-          originalDescription:
-              '${sourceUri.host} kaynagindan otomatik eslestirildi. Hedef: /roms/${spec.dirName}/',
-          developer: sourceUri.host,
+          originalDescription: metaDesc.isNotEmpty
+              ? metaDesc
+              : '${sourceUri.host} kaynagindan otomatik eslestirildi. Hedef: /roms/${spec.dirName}/',
+          developer: metaCreator.isNotEmpty ? metaCreator : sourceUri.host,
           downloadUrl: 'https://archive.org/download/$identifier/$encodedPath',
-          tags: <String>[spec.shortLabel, 'Archive.org'],
+          coverUrl: archiveCover,
+          tags: <String>[spec.shortLabel, 'Archive.org', ...metaSubjects.take(3)],
           popularity: 72 + (added % 22),
         ),
       );
@@ -595,6 +608,31 @@ class StoreCatalogService extends ChangeNotifier {
       }
     }
     return added;
+  }
+
+  static String _asText(dynamic v) {
+    if (v == null) return '';
+    if (v is String) return v.trim();
+    if (v is List) return v.map((dynamic e) => e.toString().trim()).join(' ');
+    return v.toString().trim();
+  }
+
+  static List<String> _asStringList(dynamic v) {
+    if (v is String && v.trim().isNotEmpty) return <String>[v.trim()];
+    if (v is List) {
+      return v
+          .map((dynamic e) => e.toString().trim())
+          .where((String s) => s.isNotEmpty)
+          .toList();
+    }
+    return const <String>[];
+  }
+
+  static String _stripHtml(String html) {
+    return html
+        .replaceAll(RegExp(r'<[^>]+>'), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
   }
 
   int _parseCustomJson(List<dynamic> list, ExonPlatform? forcedPlatform) {
@@ -719,12 +757,12 @@ class StoreCatalogService extends ChangeNotifier {
     _log('Archive.org canli arama: "$q"', 'acc');
     try {
       final String platTerm = platform != null
-          ? ' AND ${PlatformCatalog.byPlatform(platform).shortLabel}'
+          ? ' AND (${PlatformCatalog.byPlatform(platform).shortLabel} OR ${PlatformCatalog.byPlatform(platform).name})'
           : '';
       final Uri uri = Uri.https('archive.org', '/advancedsearch.php', <String, String>{
-        'q': '($q)$platTerm AND mediatype:(software)',
+        'q': 'title:($q)$platTerm AND mediatype:(software) AND (collection:(internetarcade) OR collection:(consolelivingroom) OR collection:(atari_2600_library) OR format:(ZIP))',
         'fl[]': 'identifier',
-        'rows': '5',
+        'rows': '6',
         'output': 'json',
       });
       final http.Response res =

@@ -68,47 +68,6 @@ class _StoreViewState extends State<StoreView> {
         final List<GameEntry> games = widget.catalogService.filteredGames();
         final int activeSources = widget.catalogService.sources.length;
 
-        if (all.isEmpty) {
-          return Center(
-            child: Container(
-              constraints: const BoxConstraints(maxWidth: 520),
-              padding: const EdgeInsets.all(32),
-              decoration: BoxDecoration(
-                color: ExonColors.surface,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: ExonColors.line),
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  const Icon(Icons.public, size: 36, color: ExonColors.accentText),
-                  const SizedBox(height: 14),
-                  const Text(
-                    'Magaza Icin Kaynak URL Ekleyin',
-                    style: TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w800,
-                      color: ExonColors.textPrimary,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'Ayarlar > ROM Kaynaklari bolumunden eklediginiz tum ROM indirme siteleri, Archive.org koleksiyonlari ve JSON kataloglari burada anlik olarak aranabilir ve indirilebilir.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: ExonColors.textSecondary, height: 1.55),
-                  ),
-                  const SizedBox(height: 20),
-                  ElevatedButton.icon(
-                    onPressed: widget.onOpenSourcesSettings,
-                    icon: const Icon(Icons.add_link, size: 18),
-                    label: const Text('ROM Kaynagi Ekle'),
-                  ),
-                ],
-              ),
-            ),
-          );
-        }
-
         // Binlerce oyun iceren kataloglarda akici render icin ilk 120 sonucu goster
         final List<GameEntry> visible =
             games.length > 120 ? games.sublist(0, 120) : games;

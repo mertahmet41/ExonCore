@@ -104,11 +104,35 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-      - name: Build native C++ libretro bridge DLL
+      - name: Build native C++ libretro bridge DLL and run 8/8 real core E2E test
         shell: pwsh
         run: |
           cmake -S native/libretro_bridge -B build/exon_bridge
           cmake --build build/exon_bridge --config Release
+          $e2eDir = "build/e2e_cores"
+          New-Item -ItemType Directory -Force -Path $e2eDir | Out-Null
+          $coreNames = @(
+            "stella_libretro",
+            "fceumm_libretro",
+            "snes9x_libretro",
+            "mgba_libretro",
+            "genesis_plus_gx_libretro",
+            "pcsx_rearmed_libretro",
+            "ppsspp_libretro",
+            "fbneo_libretro"
+          )
+          $corePaths = @()
+          foreach ($c in $coreNames) {
+            $zip = "$e2eDir/$c.dll.zip"
+            $url = "https://buildbot.libretro.com/nightly/windows/x86_64/latest/$c.dll.zip"
+            Invoke-WebRequest -Uri $url -OutFile $zip -UseBasicParsing
+            Expand-Archive -Path $zip -DestinationPath $e2eDir -Force
+            $dll = Join-Path $e2eDir "$c.dll"
+            if (-not (Test-Path $dll)) { throw "Cekirdek bulunamadi: $dll" }
+            $corePaths += $dll
+          }
+          & "build/exon_bridge/Release/exon_bridge_e2e.exe" $e2eDir @corePaths
+          if ($LASTEXITCODE -ne 0) { throw "Native 8/8 cekirdek E2E testi basarisiz (exit $LASTEXITCODE)" }
       - name: Ensure Windows runner scaffold and build release
         shell: pwsh
         run: |
@@ -154,9 +178,9 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v0.1.3' }}
-          name: ExonCore ${{ github.ref_type == 'tag' && github.ref_name || 'v0.1.3' }}
-          body_path: docs/RELEASE_NOTES_v0.1.3.md
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v0.1.4' }}
+          name: ExonCore ${{ github.ref_type == 'tag' && github.ref_name || 'v0.1.4' }}
+          body_path: docs/RELEASE_NOTES_v0.1.4.md
           files: |
             dist/exoncore-windows-setup.exe
             dist/exoncore-mobile.apk

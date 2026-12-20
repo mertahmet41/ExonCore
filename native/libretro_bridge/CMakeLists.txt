@@ -15,6 +15,9 @@ target_include_directories(exon_bridge PUBLIC
 if (WIN32)
   target_compile_definitions(exon_bridge PRIVATE EXON_BRIDGE_EXPORTS)
   target_link_libraries(exon_bridge PRIVATE winmm)
+
+  add_executable(exon_bridge_e2e tests/bridge_e2e_test.cpp)
+  target_link_libraries(exon_bridge_e2e PRIVATE exon_bridge)
 else()
   target_link_libraries(exon_bridge PRIVATE dl)
 endif()

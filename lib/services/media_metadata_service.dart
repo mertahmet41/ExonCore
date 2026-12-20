@@ -74,16 +74,16 @@ class MediaMetadataService {
   final Set<String> _inFlight = <String>{};
   final Set<String> _attempted = <String>{};
 
-  static const Map<ExonPlatform, String> _libretroSystemNames =
+  static const Map<ExonPlatform, String> _libretroThumbRepos =
       <ExonPlatform, String>{
-    ExonPlatform.atari: 'Atari - 2600',
-    ExonPlatform.nes: 'Nintendo - Nintendo Entertainment System',
-    ExonPlatform.snes: 'Nintendo - Super Nintendo Entertainment System',
-    ExonPlatform.gba: 'Nintendo - Game Boy Advance',
-    ExonPlatform.genesis: 'Sega - Mega Drive - Genesis',
-    ExonPlatform.ps1: 'Sony - PlayStation',
-    ExonPlatform.psp: 'Sony - PlayStation Portable',
-    ExonPlatform.arcade: 'FBNeo - Arcade Games',
+    ExonPlatform.atari: 'Atari_-_2600',
+    ExonPlatform.nes: 'Nintendo_-_Nintendo_Entertainment_System',
+    ExonPlatform.snes: 'Nintendo_-_Super_Nintendo_Entertainment_System',
+    ExonPlatform.gba: 'Nintendo_-_Game_Boy_Advance',
+    ExonPlatform.genesis: 'Sega_-_Mega_Drive_-_Genesis',
+    ExonPlatform.ps1: 'Sony_-_PlayStation',
+    ExonPlatform.psp: 'Sony_-_PlayStation_Portable',
+    ExonPlatform.arcade: 'FBNeo_-_Arcade_Games',
   };
 
   /// Libretro-thumbnails dosya adlandirma kurali (&*/:`<>?\|" -> _).
@@ -96,9 +96,8 @@ class MediaMetadataService {
     if (game.coverUrl != null && game.coverUrl!.isNotEmpty) {
       urls.add(game.coverUrl!);
     }
-    final String? sys = _libretroSystemNames[game.platform];
-    if (sys != null) {
-      final String encSys = Uri.encodeComponent(sys);
+    final String? repo = _libretroThumbRepos[game.platform];
+    if (repo != null) {
       final String baseFile = game.fileName.replaceFirst(
         RegExp(r'\.[a-zA-Z0-9]{1,4}$'),
         '',
@@ -106,15 +105,15 @@ class MediaMetadataService {
       final List<String> candidates = <String>[
         _sanitizeThumbnailName(baseFile),
         '${_sanitizeThumbnailName(game.title)} (USA)',
-        '${_sanitizeThumbnailName(game.title)} (USA, Europe)',
         '${_sanitizeThumbnailName(game.title)} (World)',
+        '${_sanitizeThumbnailName(game.title)} (USA, Europe)',
         '${_sanitizeThumbnailName(game.title)} (Europe)',
         _sanitizeThumbnailName(game.title),
       ];
       for (final String c in candidates.toSet()) {
         if (c.isEmpty) continue;
         urls.add(
-          'https://thumbnails.libretro.com/$encSys/Named_Boxarts/${Uri.encodeComponent('$c.png')}',
+          'https://raw.githubusercontent.com/libretro-thumbnails/$repo/master/Named_Boxarts/${Uri.encodeComponent('$c.png')}',
         );
       }
     }
@@ -126,9 +125,8 @@ class MediaMetadataService {
     if (game.heroUrl != null && game.heroUrl!.isNotEmpty) {
       urls.add(game.heroUrl!);
     }
-    final String? sys = _libretroSystemNames[game.platform];
-    if (sys != null) {
-      final String encSys = Uri.encodeComponent(sys);
+    final String? repo = _libretroThumbRepos[game.platform];
+    if (repo != null) {
       final String baseFile = game.fileName.replaceFirst(
         RegExp(r'\.[a-zA-Z0-9]{1,4}$'),
         '',
@@ -142,7 +140,7 @@ class MediaMetadataService {
       for (final String c in candidates.toSet()) {
         if (c.isEmpty) continue;
         urls.add(
-          'https://thumbnails.libretro.com/$encSys/Named_Snaps/${Uri.encodeComponent('$c.png')}',
+          'https://raw.githubusercontent.com/libretro-thumbnails/$repo/master/Named_Snaps/${Uri.encodeComponent('$c.png')}',
         );
       }
     }
