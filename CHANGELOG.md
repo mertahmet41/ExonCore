@@ -2,6 +2,15 @@
 
 Tum onemli degisiklikler bu dosyada Semantik Surumleme (`vMAJOR.MINOR.PATCH`) standardina gore belgelenir.
 
+## [0.1.3] - 2026-12-20
+
+### Kok Neden Duzeltmeleri
+- **C++17 Libretro Koprusu**: Tam `cb_environment`, `need_fullpath`, `0RGB1555/RGB565/XRGB8888 -> RGBA8888`, Windows `winmm` canli stereo ses cikisi ve `exon_get_last_error()` hata raporlama.
+- **Cekirdek Dogrulamasi**: 8 sistem cekirdegi Windows/Android buildbot uzerinde dogrulandi (`fceumm_libretro`, `pcsx_rearmed_libretro` vb.).
+- **Otomatik Kapak ve Metadata**: `MediaMetadataService` uygulamaya baglandi; `thumbnails.libretro.com` uzerinden kapak ve ekran goruntusu otomatik onbelleklenir.
+- **Kalici Kontrolcu ve Atari Kolu**: `ControllerService` diske kalici kaydeder, Atari Kolu modunda sema/tus listesi anlik degisir ve emulatore dogrudan uygulanir.
+- **Gercek Acilis Yuklenme Ekrani**: Sahte bekleme ve atlama metni kaldirildi; gercek baslatma adimlari ilerleme cubuguyla yurutulur.
+
 ## [0.1.2] - 2026-12-20
 
 ### Eklenenler ve Duzeltmeler

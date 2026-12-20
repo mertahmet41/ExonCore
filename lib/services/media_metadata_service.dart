@@ -5,10 +5,9 @@ import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
 import '../models/game.dart';
+import '../models/platform_core.dart';
 import 'storage_paths.dart';
 
-/// Ceviri saglayici soyutlamasi (ornek: LibreTranslate / ozel proxy / yerel sozluk).
-/// Basarisiz olursa null dondurur ve boru hatti sessizce orijinal metne duser.
 abstract interface class TranslationProvider {
   Future<String?> translateToTurkish(String sourceText);
 }
@@ -54,10 +53,12 @@ class HttpTranslationProvider implements TranslationProvider {
   }
 }
 
-/// Medya & Metadata Boru Hatti (`/media/{platform}/{game_id}/`).
-/// 1) Kapak (cover.jpg) + Genis Hero Banner (hero.jpg)
-/// 2) Oyun bilgisi (meta.json) + Turkce ceviri onbellegi (meta_tr.json)
-/// 3) Oyun ici video onizlemesi (preview.mp4) — yoksa akici hero gorseline duser
+/// Gercek kapak, hero, ekran goruntusu ve Turkce metadata onbellek boru hatti.
+/// `/media/{platform}/{game_id}/` altinda:
+/// - `cover.png` (oyunun kendi coverUrl'i veya resmi libretro-thumbnails Named_Boxarts)
+/// - `hero.png`  (oyunun kendi heroUrl'i veya resmi libretro-thumbnails Named_Snaps)
+/// - `preview.mp4` (tanimliysa video onizleme)
+/// - `meta.json` & `meta_tr.json` (orijinal ve Turkce ceviri onbellegi)
 class MediaMetadataService {
   MediaMetadataService({
     required StoragePaths paths,
@@ -70,6 +71,106 @@ class MediaMetadataService {
   final StoragePaths _paths;
   final TranslationProvider? _translator;
   final http.Client _http;
+  final Set<String> _inFlight = <String>{};
+  final Set<String> _attempted = <String>{};
+
+  static const Map<ExonPlatform, String> _libretroSystemNames =
+      <ExonPlatform, String>{
+    ExonPlatform.atari: 'Atari - 2600',
+    ExonPlatform.nes: 'Nintendo - Nintendo Entertainment System',
+    ExonPlatform.snes: 'Nintendo - Super Nintendo Entertainment System',
+    ExonPlatform.gba: 'Nintendo - Game Boy Advance',
+    ExonPlatform.genesis: 'Sega - Mega Drive - Genesis',
+    ExonPlatform.ps1: 'Sony - PlayStation',
+    ExonPlatform.psp: 'Sony - PlayStation Portable',
+    ExonPlatform.arcade: 'FBNeo - Arcade Games',
+  };
+
+  /// Libretro-thumbnails dosya adlandirma kurali (&*/:`<>?\|" -> _).
+  static String _sanitizeThumbnailName(String name) {
+    return name.replaceAll(RegExp(r'[&*/:`<>?\\|"]'), '_').trim();
+  }
+
+  static List<String> _candidateBoxartUrls(GameEntry game) {
+    final List<String> urls = <String>[];
+    if (game.coverUrl != null && game.coverUrl!.isNotEmpty) {
+      urls.add(game.coverUrl!);
+    }
+    final String? sys = _libretroSystemNames[game.platform];
+    if (sys != null) {
+      final String encSys = Uri.encodeComponent(sys);
+      final String baseFile = game.fileName.replaceFirst(
+        RegExp(r'\.[a-zA-Z0-9]{1,4}$'),
+        '',
+      );
+      final List<String> candidates = <String>[
+        _sanitizeThumbnailName(baseFile),
+        '${_sanitizeThumbnailName(game.title)} (USA)',
+        '${_sanitizeThumbnailName(game.title)} (USA, Europe)',
+        '${_sanitizeThumbnailName(game.title)} (World)',
+        '${_sanitizeThumbnailName(game.title)} (Europe)',
+        _sanitizeThumbnailName(game.title),
+      ];
+      for (final String c in candidates.toSet()) {
+        if (c.isEmpty) continue;
+        urls.add(
+          'https://thumbnails.libretro.com/$encSys/Named_Boxarts/${Uri.encodeComponent('$c.png')}',
+        );
+      }
+    }
+    return urls;
+  }
+
+  static List<String> _candidateHeroUrls(GameEntry game) {
+    final List<String> urls = <String>[];
+    if (game.heroUrl != null && game.heroUrl!.isNotEmpty) {
+      urls.add(game.heroUrl!);
+    }
+    final String? sys = _libretroSystemNames[game.platform];
+    if (sys != null) {
+      final String encSys = Uri.encodeComponent(sys);
+      final String baseFile = game.fileName.replaceFirst(
+        RegExp(r'\.[a-zA-Z0-9]{1,4}$'),
+        '',
+      );
+      final List<String> candidates = <String>[
+        _sanitizeThumbnailName(baseFile),
+        '${_sanitizeThumbnailName(game.title)} (USA)',
+        '${_sanitizeThumbnailName(game.title)} (World)',
+        _sanitizeThumbnailName(game.title),
+      ];
+      for (final String c in candidates.toSet()) {
+        if (c.isEmpty) continue;
+        urls.add(
+          'https://thumbnails.libretro.com/$encSys/Named_Snaps/${Uri.encodeComponent('$c.png')}',
+        );
+      }
+    }
+    return urls;
+  }
+
+  /// Arka planda ayni oyun icin cift istek atmadan medya + metadata yukler.
+  Future<GameMediaCache?> hydrateIfNeeded(
+    GameEntry game, {
+    required String languageCode,
+    bool allowVideoDownload = true,
+  }) async {
+    if (_inFlight.contains(game.id) || _attempted.contains(game.id)) {
+      return null;
+    }
+    _inFlight.add(game.id);
+    try {
+      final GameMediaCache cache = await hydrateGameMedia(
+        game,
+        languageCode: languageCode,
+        allowVideoDownload: allowVideoDownload,
+      );
+      _attempted.add(game.id);
+      return cache;
+    } finally {
+      _inFlight.remove(game.id);
+    }
+  }
 
   Future<GameMediaCache> hydrateGameMedia(
     GameEntry game, {
@@ -81,11 +182,10 @@ class MediaMetadataService {
 
     final File metaFile = File(p.join(dir.path, 'meta.json'));
     final File trCacheFile = File(p.join(dir.path, 'meta_tr.json'));
-    final File coverFile = File(p.join(dir.path, 'cover.jpg'));
-    final File heroFile = File(p.join(dir.path, 'hero.jpg'));
+    final File coverFile = File(p.join(dir.path, 'cover.png'));
+    final File heroFile = File(p.join(dir.path, 'hero.png'));
     final File videoFile = File(p.join(dir.path, 'preview.mp4'));
 
-    // Orijinal metadata her zaman ayri dosyada korunur (ceviri ile karismaz).
     if (!await metaFile.exists()) {
       await metaFile.writeAsString(
         const JsonEncoder.withIndent('  ').convert(<String, dynamic>{
@@ -104,11 +204,17 @@ class MediaMetadataService {
     String? localHero = await heroFile.exists() ? heroFile.path : null;
     String? localVideo = await videoFile.exists() ? videoFile.path : null;
 
-    if (localCover == null && game.coverUrl != null) {
-      localCover = await _downloadIfReachable(game.coverUrl!, coverFile);
+    if (localCover == null) {
+      for (final String url in _candidateBoxartUrls(game)) {
+        localCover = await _downloadIfReachable(url, coverFile);
+        if (localCover != null) break;
+      }
     }
-    if (localHero == null && game.heroUrl != null) {
-      localHero = await _downloadIfReachable(game.heroUrl!, heroFile);
+    if (localHero == null) {
+      for (final String url in _candidateHeroUrls(game)) {
+        localHero = await _downloadIfReachable(url, heroFile);
+        if (localHero != null) break;
+      }
     }
     if (allowVideoDownload && localVideo == null && game.previewVideoUrl != null) {
       localVideo = await _downloadIfReachable(game.previewVideoUrl!, videoFile);
@@ -145,9 +251,7 @@ class MediaMetadataService {
             (cached['descriptionTr'] as String).isNotEmpty) {
           return cached['descriptionTr'] as String;
         }
-      } catch (_) {
-        // Bozuk onbellek varsa yeniden dene
-      }
+      } catch (_) {}
     }
 
     if (_translator == null || originalText.trim().isEmpty) return null;
@@ -168,9 +272,15 @@ class MediaMetadataService {
 
   Future<String?> _downloadIfReachable(String url, File target) async {
     try {
-      final http.Response res =
-          await _http.get(Uri.parse(url)).timeout(const Duration(seconds: 12));
-      if (res.statusCode >= 200 && res.statusCode < 300 && res.bodyBytes.isNotEmpty) {
+      final http.Response res = await _http.get(
+        Uri.parse(url),
+        headers: const <String, String>{
+          'User-Agent': 'ExonCore/0.1.3 (MediaCache)',
+        },
+      ).timeout(const Duration(seconds: 8));
+      if (res.statusCode >= 200 &&
+          res.statusCode < 300 &&
+          res.bodyBytes.length > 256) {
         await target.writeAsBytes(res.bodyBytes, flush: true);
         return target.path;
       }

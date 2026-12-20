@@ -7,29 +7,34 @@ import 'package:flutter/services.dart';
 import '../config/build_target.dart';
 import '../models/game.dart';
 import '../models/platform_core.dart';
+import '../services/controller_service.dart';
 import '../services/libretro_ffi_service.dart';
 import '../theme/exon_theme.dart';
 
 /// Oyun ici katman:
-/// - C++17 libretro video tamponunu `RawImage` olarak canli cizer
-/// - Klavye/gamepad girislerini port 0'a iletir
-/// - `Esc` ile acilan Hizli Menu (Devam Et, Hizli Kaydet, Son Kaydi Yukle, Oyundan Cik)
-/// - `mobile` flavor'da otomatik cikan ozellestirilebilir sanal kontrolcu katmani
+/// - C++17 libretro RGBA8888 video tamponunu `RawImage` olarak 60 FPS cizer
+/// - `ControllerService` uzerinden secili modun (Modern Gamepad / Atari Kolu)
+///   kalici tus atamalarini dogrudan emulatore uygular
+/// - Hata varsa sessizce kapanmaz; net hata mesaji ve kok nedenini gosterir
 class InGameOverlay extends StatefulWidget {
   const InGameOverlay({
     super.key,
     required this.game,
     required this.targetConfig,
     required this.ffiService,
+    required this.controllerService,
     required this.saveStatePath,
     required this.onExit,
+    this.launchError,
   });
 
   final GameEntry game;
   final BuildTargetConfig targetConfig;
   final LibretroFfiService ffiService;
+  final ControllerService controllerService;
   final String saveStatePath;
   final ValueChanged<int> onExit;
+  final String? launchError;
 
   @override
   State<InGameOverlay> createState() => _InGameOverlayState();
@@ -44,50 +49,35 @@ class _InGameOverlayState extends State<InGameOverlay> {
   bool _decoding = false;
   String? _toast;
 
-  static final Map<LogicalKeyboardKey, int> _keyToLibretro =
-      <LogicalKeyboardKey, int>{
-    LogicalKeyboardKey.keyZ: 0, // B
-    LogicalKeyboardKey.keyA: 1, // Y
-    LogicalKeyboardKey.keyV: 2, // SELECT
-    LogicalKeyboardKey.enter: 3, // START
-    LogicalKeyboardKey.keyC: 3, // START
-    LogicalKeyboardKey.arrowUp: 4, // UP
-    LogicalKeyboardKey.arrowDown: 5, // DOWN
-    LogicalKeyboardKey.arrowLeft: 6, // LEFT
-    LogicalKeyboardKey.arrowRight: 7, // RIGHT
-    LogicalKeyboardKey.keyX: 8, // A
-    LogicalKeyboardKey.keyS: 9, // X
-    LogicalKeyboardKey.keyW: 10, // L
-    LogicalKeyboardKey.keyR: 11, // R
-  };
-
   @override
   void initState() {
     super.initState();
-    _frameTimer = Timer.periodic(const Duration(milliseconds: 16), (_) {
-      if (_quickMenuOpen || !widget.ffiService.isBridgeAttached) return;
-      widget.ffiService.runFrame();
-      if (_decoding) return;
-      final FrameSnapshot? snap = widget.ffiService.readVideoFrameRgba();
-      if (snap == null) return;
-      _decoding = true;
-      ui.decodeImageFromPixels(
-        snap.rgbaBytes,
-        snap.width,
-        snap.height,
-        ui.PixelFormat.rgba8888,
-        (ui.Image img) {
-          _decoding = false;
-          if (!mounted) {
-            img.dispose();
-            return;
-          }
-          final ui.Image? old = _frameImage;
-          setState(() => _frameImage = img);
-          old?.dispose();
-        },
-      );
-    });
+    if (widget.launchError == null) {
+      _frameTimer = Timer.periodic(const Duration(milliseconds: 16), (_) {
+        if (_quickMenuOpen || !widget.ffiService.isBridgeAttached) return;
+        widget.ffiService.runFrame();
+        if (_decoding) return;
+        final FrameSnapshot? snap = widget.ffiService.readVideoFrameRgba();
+        if (snap == null) return;
+        _decoding = true;
+        ui.decodeImageFromPixels(
+          snap.rgbaBytes,
+          snap.width,
+          snap.height,
+          ui.PixelFormat.rgba8888,
+          (ui.Image img) {
+            _decoding = false;
+            if (!mounted) {
+              img.dispose();
+              return;
+            }
+            final ui.Image? old = _frameImage;
+            setState(() => _frameImage = img);
+            old?.dispose();
+          },
+        );
+      });
+    }
   }
 
   @override
@@ -113,6 +103,61 @@ class _InGameOverlayState extends State<InGameOverlay> {
   @override
   Widget build(BuildContext context) {
     final PlatformSpec spec = PlatformCatalog.byPlatform(widget.game.platform);
+
+    if (widget.launchError != null) {
+      return Scaffold(
+        backgroundColor: ExonColors.bg0,
+        body: Center(
+          child: Container(
+            constraints: const BoxConstraints(maxWidth: 540),
+            padding: const EdgeInsets.all(28),
+            decoration: BoxDecoration(
+              color: ExonColors.surface,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: ExonColors.err),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                const Row(
+                  children: <Widget>[
+                    Icon(Icons.error_outline, color: ExonColors.err, size: 24),
+                    SizedBox(width: 10),
+                    Text(
+                      'Oyun Baslatilamadi',
+                      style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w800,
+                        color: ExonColors.textPrimary,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  widget.launchError!,
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    color: ExonColors.textSecondary,
+                    height: 1.55,
+                  ),
+                ),
+                const SizedBox(height: 20),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: ElevatedButton(
+                    onPressed: _exitSession,
+                    child: const Text('Kutuphaneye Don'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
     return Focus(
       autofocus: true,
       onKeyEvent: (FocusNode _, KeyEvent event) {
@@ -122,7 +167,11 @@ class _InGameOverlayState extends State<InGameOverlay> {
           return KeyEventResult.handled;
         }
         if (!_quickMenuOpen) {
-          final int? btnId = _keyToLibretro[event.logicalKey];
+          final String lbl = event.logicalKey.keyLabel.isNotEmpty
+              ? event.logicalKey.keyLabel
+              : (event.logicalKey.debugName ?? '');
+          final int? btnId =
+              widget.controllerService.resolveLibretroButton(0, lbl);
           if (btnId != null) {
             final bool pressed = event is KeyDownEvent || event is KeyRepeatEvent;
             widget.ffiService.setButton(
@@ -157,32 +206,16 @@ class _InGameOverlayState extends State<InGameOverlay> {
                       : Column(
                           mainAxisSize: MainAxisSize.min,
                           children: <Widget>[
-                            Text(
-                              spec.shortLabel,
-                              style: const TextStyle(
-                                fontSize: 12,
-                                letterSpacing: 3,
-                                fontWeight: FontWeight.w800,
-                                color: ExonColors.accentText,
-                              ),
+                            const CircularProgressIndicator(
+                              color: ExonColors.accent,
                             ),
-                            const SizedBox(height: 8),
+                            const SizedBox(height: 16),
                             Text(
-                              widget.game.title,
+                              '${spec.shortLabel} • ${widget.game.title}',
                               style: const TextStyle(
-                                fontSize: 22,
-                                fontWeight: FontWeight.w800,
+                                fontSize: 16,
+                                fontWeight: FontWeight.w700,
                                 color: ExonColors.textPrimary,
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            Text(
-                              widget.ffiService.isBridgeAttached
-                                  ? 'Native libretro oturumu aktif (60 FPS)'
-                                  : 'Cekirdek koprusu hazirlaniyor...',
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: ExonColors.textMuted,
                               ),
                             ),
                           ],
@@ -270,14 +303,22 @@ class _InGameOverlayState extends State<InGameOverlay> {
                           setState(() => _quickMenuOpen = false);
                         }),
                         _qmButton('Hizli Kaydet (Slot 1)', () {
-                          widget.ffiService
+                          final int rc = widget.ffiService
                               .saveStateToFile(widget.saveStatePath);
-                          _showNotice('Hizli kayit alindi (Slot 1)');
+                          _showNotice(
+                            rc == 0
+                                ? 'Hizli kayit alindi (Slot 1)'
+                                : widget.ffiService.lastError,
+                          );
                         }),
                         _qmButton('Son Kaydi Yukle', () {
-                          widget.ffiService
+                          final int rc = widget.ffiService
                               .loadStateFromFile(widget.saveStatePath);
-                          _showNotice('Kayit yuklendi');
+                          _showNotice(
+                            rc == 0
+                                ? 'Kayit yuklendi'
+                                : widget.ffiService.lastError,
+                          );
                         }),
                         if (widget.targetConfig.enableTouchVirtualControls) ...<Widget>[
                           const SizedBox(height: 12),

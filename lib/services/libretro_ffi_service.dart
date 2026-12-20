@@ -10,7 +10,7 @@ final class _ExonFrameInfo extends Struct {
   @Uint32()
   external int height;
   @Uint32()
-  external int pixelFormat; // 0: XRGB8888, 1: RGB565
+  external int pixelFormat; // 3: RGBA8888
   @Double()
   external double fps;
   @Double()
@@ -29,8 +29,12 @@ class FrameSnapshot {
   final Uint8List rgbaBytes;
 }
 
+typedef _SetDirsNative = Void Function(Pointer<Utf8>, Pointer<Utf8>);
+typedef _SetDirsDart = void Function(Pointer<Utf8>, Pointer<Utf8>);
 typedef _LoadStrNative = Int32 Function(Pointer<Utf8>);
 typedef _LoadStrDart = int Function(Pointer<Utf8>);
+typedef _GetStrNative = Pointer<Utf8> Function();
+typedef _GetStrDart = Pointer<Utf8> Function();
 typedef _VoidNative = Void Function();
 typedef _VoidDart = void Function();
 typedef _SetBtnNative = Void Function(Uint32, Uint32, Int16);
@@ -43,18 +47,33 @@ typedef _GetVideoDart = Pointer<Uint8> Function(Pointer<Size>);
 /// Dart:ffi uzerinden native `exon_bridge` (.dll / .so) koprusune baglanir.
 class LibretroFfiService {
   DynamicLibrary? _lib;
+  _SetDirsDart? _setDirectories;
   _LoadStrDart? _loadCore;
   _LoadStrDart? _loadGame;
+  _GetStrDart? _getLastError;
   _VoidDart? _runFrame;
   _VoidDart? _unloadGame;
   _VoidDart? _unloadCore;
   _SetBtnDart? _setInputButton;
+  _VoidDart? _clearInputs;
   _LoadStrDart? _saveState;
   _LoadStrDart? _loadState;
   _GetInfoDart? _getFrameInfo;
   _GetVideoDart? _getVideoBuffer;
+  String? _attachError;
 
   bool get isBridgeAttached => _lib != null;
+
+  String get lastError {
+    if (_getLastError != null) {
+      final Pointer<Utf8> ptr = _getLastError!();
+      if (ptr != nullptr) {
+        final String msg = ptr.toDartString().trim();
+        if (msg.isNotEmpty) return msg;
+      }
+    }
+    return _attachError ?? 'Bilinmeyen emulasyon hatasi.';
+  }
 
   bool attachBridge({String? customLibraryPath}) {
     if (_lib != null) return true;
@@ -71,13 +90,19 @@ class LibretroFfiService {
       try {
         final DynamicLibrary dylib = DynamicLibrary.open(path);
         _lib = dylib;
+        _setDirectories =
+            dylib.lookupFunction<_SetDirsNative, _SetDirsDart>('exon_set_directories');
         _loadCore = dylib.lookupFunction<_LoadStrNative, _LoadStrDart>('exon_load_core');
         _loadGame = dylib.lookupFunction<_LoadStrNative, _LoadStrDart>('exon_load_game');
+        _getLastError =
+            dylib.lookupFunction<_GetStrNative, _GetStrDart>('exon_get_last_error');
         _runFrame = dylib.lookupFunction<_VoidNative, _VoidDart>('exon_run_frame');
         _unloadGame = dylib.lookupFunction<_VoidNative, _VoidDart>('exon_unload_game');
         _unloadCore = dylib.lookupFunction<_VoidNative, _VoidDart>('exon_unload_core');
         _setInputButton =
             dylib.lookupFunction<_SetBtnNative, _SetBtnDart>('exon_set_input_button');
+        _clearInputs =
+            dylib.lookupFunction<_VoidNative, _VoidDart>('exon_clear_inputs');
         _saveState =
             dylib.lookupFunction<_LoadStrNative, _LoadStrDart>('exon_save_state_to_file');
         _loadState =
@@ -86,10 +111,26 @@ class LibretroFfiService {
             dylib.lookupFunction<_GetInfoNative, _GetInfoDart>('exon_get_frame_info');
         _getVideoBuffer =
             dylib.lookupFunction<_GetVideoNative, _GetVideoDart>('exon_get_video_buffer');
+        _attachError = null;
         return true;
-      } catch (_) {}
+      } catch (e) {
+        _attachError =
+            'Native emulasyon koprusu ($path) yuklenemedi: $e';
+      }
     }
     return false;
+  }
+
+  void setDirectories({required String systemDir, required String saveDir}) {
+    if (_setDirectories == null) return;
+    final Pointer<Utf8> sysPtr = systemDir.toNativeUtf8();
+    final Pointer<Utf8> savePtr = saveDir.toNativeUtf8();
+    try {
+      _setDirectories!(sysPtr, savePtr);
+    } finally {
+      calloc.free(sysPtr);
+      calloc.free(savePtr);
+    }
   }
 
   int loadCore(String coreLibraryPath) {
@@ -114,7 +155,7 @@ class LibretroFfiService {
 
   void runFrame() => _runFrame?.call();
 
-  /// Native video tamponunu RGBA8888 formatinda okur (Flutter RawImage icin).
+  /// C++ tarafinda dogrudan RGBA8888 olarak hazirlanmis video tamponunu kopyalar.
   FrameSnapshot? readVideoFrameRgba() {
     if (_getFrameInfo == null || _getVideoBuffer == null) return null;
     final Pointer<_ExonFrameInfo> infoPtr = calloc<_ExonFrameInfo>();
@@ -123,42 +164,14 @@ class LibretroFfiService {
       if (_getFrameInfo!(infoPtr) != 0) return null;
       final int w = infoPtr.ref.width;
       final int h = infoPtr.ref.height;
-      final int fmt = infoPtr.ref.pixelFormat;
       if (w <= 0 || h <= 0) return null;
 
       final Pointer<Uint8> bufPtr = _getVideoBuffer!(sizePtr);
       final int byteLen = sizePtr.value;
-      if (bufPtr == nullptr || byteLen <= 0) return null;
+      if (bufPtr == nullptr || byteLen < w * h * 4) return null;
 
-      final Uint8List src = bufPtr.asTypedList(byteLen);
-      final int pixelCount = w * h;
-      final Uint8List rgba = Uint8List(pixelCount * 4);
-
-      if (fmt == 0 && byteLen >= pixelCount * 4) {
-        // XRGB8888 (little-endian: B, G, R, X) -> R, G, B, 255
-        for (int i = 0; i < pixelCount; i++) {
-          final int s = i * 4;
-          rgba[s] = src[s + 2];
-          rgba[s + 1] = src[s + 1];
-          rgba[s + 2] = src[s];
-          rgba[s + 3] = 255;
-        }
-      } else if (byteLen >= pixelCount * 2) {
-        // RGB565 -> RGBA8888
-        for (int i = 0; i < pixelCount; i++) {
-          final int s = i * 2;
-          final int v = src[s] | (src[s + 1] << 8);
-          final int d = i * 4;
-          rgba[d] = ((v >> 11) & 0x1F) * 255 ~/ 31;
-          rgba[d + 1] = ((v >> 5) & 0x3F) * 255 ~/ 63;
-          rgba[d + 2] = (v & 0x1F) * 255 ~/ 31;
-          rgba[d + 3] = 255;
-        }
-      } else {
-        return null;
-      }
-
-      return FrameSnapshot(width: w, height: h, rgbaBytes: rgba);
+      final Uint8List copy = Uint8List.fromList(bufPtr.asTypedList(w * h * 4));
+      return FrameSnapshot(width: w, height: h, rgbaBytes: copy);
     } finally {
       calloc.free(infoPtr);
       calloc.free(sizePtr);
@@ -168,6 +181,8 @@ class LibretroFfiService {
   void setButton({required int port, required int buttonId, required bool pressed}) {
     _setInputButton?.call(port, buttonId, pressed ? 1 : 0);
   }
+
+  void clearInputs() => _clearInputs?.call();
 
   int saveStateToFile(String filePath) {
     if (_saveState == null) return -100;
@@ -190,6 +205,7 @@ class LibretroFfiService {
   }
 
   void stopSession() {
+    _clearInputs?.call();
     _unloadGame?.call();
     _unloadCore?.call();
   }

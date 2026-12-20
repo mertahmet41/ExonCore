@@ -1,16 +1,29 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../theme/exon_theme.dart';
+import 'widgets/exon_art.dart';
 
-/// Sade ve kisa (2.4 sn), atlanabilir konsol acilis animasyonu.
-/// Ucuz neon/parilti olmadan vektor logo + ince zamanlama cizgisi kullanir.
+class StartupTask {
+  const StartupTask({
+    required this.label,
+    required this.run,
+  });
+
+  final String label;
+  final Future<void> Function() run;
+}
+
+/// Gercek arka plan baslatma islemlerini yuruten animasyonlu yuklenme ekrani.
+/// Sahte bekleme veya "Atlamak icin tiklayin" yoktur; gercek islemler bitince
+/// otomatik ve akici olarak bir sonraki ekrana gecer.
 class BootSplashScreen extends StatefulWidget {
   const BootSplashScreen({
     super.key,
+    required this.tasks,
     required this.onFinished,
   });
 
+  final List<StartupTask> tasks;
   final VoidCallback onFinished;
 
   @override
@@ -19,150 +32,158 @@ class BootSplashScreen extends StatefulWidget {
 
 class _BootSplashScreenState extends State<BootSplashScreen>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
-  bool _completed = false;
+  late final AnimationController _pulseCtrl;
+  double _progress = 0.0;
+  String _statusText = 'Sistem baslatiliyor...';
+  String? _errorText;
+  bool _done = false;
 
   @override
   void initState() {
     super.initState();
-    _controller = AnimationController(
+    _pulseCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 2400),
-    )..addStatusListener((AnimationStatus status) {
-        if (status == AnimationStatus.completed) {
-          _finish();
-        }
-      });
-    _controller.forward();
+      duration: const Duration(milliseconds: 1400),
+    )..repeat(reverse: true);
+    _runAllTasks();
   }
 
-  void _finish() {
-    if (_completed) return;
-    _completed = true;
-    widget.onFinished();
+  Future<void> _runAllTasks() async {
+    final int total = widget.tasks.length;
+    if (total == 0) {
+      if (mounted) widget.onFinished();
+      return;
+    }
+
+    for (int i = 0; i < total; i++) {
+      if (!mounted) return;
+      final StartupTask task = widget.tasks[i];
+      setState(() {
+        _statusText = task.label;
+        _progress = i / total;
+      });
+      try {
+        await task.run();
+      } catch (e) {
+        if (!mounted) return;
+        setState(() => _errorText = 'Baslatma uyarisi (${task.label}): $e');
+      }
+      if (!mounted) return;
+      setState(() => _progress = (i + 1) / total);
+    }
+
+    if (!mounted || _done) return;
+    setState(() {
+      _statusText = 'Hazir';
+      _progress = 1.0;
+      _done = true;
+    });
+    await Future<void>.delayed(const Duration(milliseconds: 220));
+    if (mounted) widget.onFinished();
   }
 
   @override
   void dispose() {
-    _controller.dispose();
+    _pulseCtrl.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return Focus(
-      autofocus: true,
-      onKeyEvent: (FocusNode _, KeyEvent event) {
-        if (event is KeyDownEvent) {
-          _finish();
-          return KeyEventResult.handled;
-        }
-        return KeyEventResult.ignored;
-      },
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: _finish,
-        child: Scaffold(
-          backgroundColor: ExonColors.bg0,
-          body: Center(
-            child: AnimatedBuilder(
-              animation: _controller,
-              builder: (BuildContext context, Widget? child) {
-                final double fade =
-                    Curves.easeOut.transform((_controller.value * 2.4).clamp(0, 1));
-                return Opacity(
-                  opacity: fade,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      const _ExonLogoMark(size: 56),
-                      const SizedBox(height: 20),
-                      const Text(
-                        'EXONCORE',
-                        style: TextStyle(
-                          fontSize: 22,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 6.5,
-                          color: ExonColors.textPrimary,
-                        ),
-                      ),
-                      const SizedBox(height: 28),
-                      SizedBox(
-                        width: 220,
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(2),
-                          child: LinearProgressIndicator(
-                            value: _controller.value,
-                            minHeight: 2.5,
-                            backgroundColor: ExonColors.line,
-                            valueColor: const AlwaysStoppedAnimation<Color>(
-                              ExonColors.accent,
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      const Text(
-                        'Atlamak icin herhangi bir tusa basin',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: ExonColors.textMuted,
-                        ),
-                      ),
-                    ],
+    return Scaffold(
+      backgroundColor: ExonColors.bg0,
+      body: Center(
+        child: SizedBox(
+          width: 340,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              AnimatedBuilder(
+                animation: _pulseCtrl,
+                builder: (BuildContext _, Widget? child) {
+                  final double scale = 0.96 + (_pulseCtrl.value * 0.06);
+                  return Transform.scale(scale: scale, child: child);
+                },
+                child: const ExonLogoMark(size: 60),
+              ),
+              const SizedBox(height: 22),
+              RichText(
+                text: const TextSpan(
+                  style: TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 6.0,
+                    color: ExonColors.textPrimary,
                   ),
-                );
-              },
-            ),
+                  children: <InlineSpan>[
+                    TextSpan(text: 'EXON'),
+                    TextSpan(
+                      text: 'CORE',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w300,
+                        color: ExonColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 30),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(3),
+                child: TweenAnimationBuilder<double>(
+                  tween: Tween<double>(begin: 0, end: _progress),
+                  duration: const Duration(milliseconds: 260),
+                  curve: Curves.easeOutCubic,
+                  builder: (BuildContext _, double val, Widget? __) {
+                    return LinearProgressIndicator(
+                      value: val,
+                      minHeight: 3.5,
+                      backgroundColor: ExonColors.line,
+                      valueColor: const AlwaysStoppedAnimation<Color>(
+                        ExonColors.accent,
+                      ),
+                    );
+                  },
+                ),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: <Widget>[
+                  Expanded(
+                    child: Text(
+                      _statusText,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        color: ExonColors.textSecondary,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Text(
+                    '%${(_progress * 100).round()}',
+                    style: const TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 12,
+                      color: ExonColors.accentText,
+                    ),
+                  ),
+                ],
+              ),
+              if (_errorText != null) ...<Widget>[
+                const SizedBox(height: 10),
+                Text(
+                  _errorText!,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 11.5, color: ExonColors.warn),
+                ),
+              ],
+            ],
           ),
         ),
       ),
     );
   }
-}
-
-class _ExonLogoMark extends StatelessWidget {
-  const _ExonLogoMark({required this.size});
-  final double size;
-
-  @override
-  Widget build(BuildContext context) {
-    return CustomPaint(
-      size: Size.square(size),
-      painter: _ExonLogoPainter(),
-    );
-  }
-}
-
-class _ExonLogoPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final double w = size.width;
-    final double h = size.height;
-    final Path hex = Path()
-      ..moveTo(w * 0.5, h * 0.08)
-      ..lineTo(w * 0.89, h * 0.30)
-      ..lineTo(w * 0.89, h * 0.70)
-      ..lineTo(w * 0.5, h * 0.92)
-      ..lineTo(w * 0.11, h * 0.70)
-      ..lineTo(w * 0.11, h * 0.30)
-      ..close();
-
-    final Paint framePaint = Paint()
-      ..color = ExonColors.accent
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.4;
-    canvas.drawPath(hex, framePaint);
-
-    final Paint crossPaint = Paint()
-      ..color = ExonColors.textPrimary
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 3.2
-      ..strokeCap = StrokeCap.square;
-    canvas.drawLine(Offset(w * 0.33, h * 0.34), Offset(w * 0.67, h * 0.66), crossPaint);
-    canvas.drawLine(Offset(w * 0.67, h * 0.34), Offset(w * 0.33, h * 0.66), crossPaint);
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

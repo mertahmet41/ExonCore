@@ -4,6 +4,7 @@ import '../models/download_task.dart';
 import '../models/game.dart';
 import '../models/platform_core.dart';
 import '../services/download_manager.dart';
+import '../services/media_metadata_service.dart';
 import '../services/profile_service.dart';
 import '../services/store_catalog_service.dart';
 import '../theme/exon_theme.dart';
@@ -18,6 +19,7 @@ class StoreView extends StatefulWidget {
     required this.catalogService,
     required this.downloadManager,
     required this.profileService,
+    required this.mediaService,
     required this.languageCode,
     required this.onLaunchGame,
     required this.onOpenDownloads,
@@ -27,6 +29,7 @@ class StoreView extends StatefulWidget {
   final StoreCatalogService catalogService;
   final DownloadManager downloadManager;
   final ProfileService profileService;
+  final MediaMetadataService mediaService;
   final String languageCode;
   final ValueChanged<GameEntry> onLaunchGame;
   final VoidCallback onOpenDownloads;
@@ -123,9 +126,18 @@ class _StoreViewState extends State<StoreView> {
                       controller: _searchCtrl,
                       onChanged: (String v) => widget.catalogService
                           .updateQuery(q.copyWith(searchText: v)),
+                      onSubmitted: (String v) {
+                        if (v.trim().isNotEmpty &&
+                            widget.catalogService.filteredGames().isEmpty) {
+                          widget.catalogService.searchArchiveOrgLive(
+                            v,
+                            platform: q.platform,
+                          );
+                        }
+                      },
                       decoration: InputDecoration(
                         hintText:
-                            'Oyun ara... (ekli kaynaklarda isim, dosya veya platform)',
+                            'Oyun ara... (ekli kaynaklarda veya Enter ile Archive.org)',
                         prefixIcon: const Icon(Icons.search, size: 20),
                         suffixIcon: q.searchText.isNotEmpty
                             ? IconButton(
@@ -139,6 +151,20 @@ class _StoreViewState extends State<StoreView> {
                             : null,
                       ),
                     ),
+                  ),
+                  const SizedBox(width: 8),
+                  ElevatedButton.icon(
+                    onPressed: widget.catalogService.isScanning ||
+                            _searchCtrl.text.trim().isEmpty
+                        ? null
+                        : () => widget.catalogService.searchArchiveOrgLive(
+                              _searchCtrl.text,
+                              platform: q.platform,
+                            ),
+                    icon: const Icon(Icons.travel_explore, size: 18),
+                    label: Text(widget.catalogService.isScanning
+                        ? 'Araniyor...'
+                        : 'Cevrimici Ara'),
                   ),
                   const SizedBox(width: 10),
                   OutlinedButton.icon(
@@ -288,6 +314,24 @@ class _StoreViewState extends State<StoreView> {
                         itemCount: visible.length,
                         itemBuilder: (BuildContext context, int i) {
                           final GameEntry g = visible[i];
+                          // Arka planda otomatik kapak + metadata yukleme
+                          if (g.media.localCoverPath == null &&
+                              g.media.localHeroPath == null) {
+                            widget.mediaService
+                                .hydrateIfNeeded(
+                              g,
+                              languageCode: widget.languageCode,
+                            )
+                                .then((GameMediaCache? cache) {
+                              if (cache != null &&
+                                  (cache.localCoverPath != null ||
+                                      cache.localHeroPath != null ||
+                                      cache.translatedDescriptionTr != null)) {
+                                widget.catalogService
+                                    .updateGameEntry(g.copyWith(media: cache));
+                              }
+                            });
+                          }
                           final DownloadTask? dl =
                               widget.downloadManager.taskById(g.id);
                           return _StoreVitrinCard(

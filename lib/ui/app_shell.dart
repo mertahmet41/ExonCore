@@ -10,9 +10,11 @@ import '../models/download_task.dart';
 import '../models/game.dart';
 import '../models/platform_core.dart';
 import '../models/profile.dart';
+import '../services/controller_service.dart';
 import '../services/core_manager.dart';
 import '../services/download_manager.dart';
 import '../services/libretro_ffi_service.dart';
+import '../services/media_metadata_service.dart';
 import '../services/onboarding_machine.dart';
 import '../services/profile_service.dart';
 import '../services/storage_paths.dart';
@@ -45,17 +47,16 @@ class _TabDef {
   final IconData icon;
 }
 
-/// Mockup kabugu (`mockup/styles.css` + `mockup/app.js`) ile birebir:
-/// Ust bar (Logo + [Q]/[E] 6 sekme + kontrolcu/indirme/ag/saat/avatar),
-/// Cekirdek hazirlama katmani ve Alt Console Legend bari.
 class ExonAppShell extends StatefulWidget {
   const ExonAppShell({
     super.key,
     required this.targetConfig,
     required this.paths,
     required this.profileService,
+    required this.controllerService,
     required this.onboardingMachine,
     required this.catalogService,
+    required this.mediaService,
     required this.downloadManager,
     required this.coreManager,
     required this.ffiService,
@@ -65,8 +66,10 @@ class ExonAppShell extends StatefulWidget {
   final BuildTargetConfig targetConfig;
   final StoragePaths paths;
   final ProfileService profileService;
+  final ControllerService controllerService;
   final OnboardingMachine onboardingMachine;
   final StoreCatalogService catalogService;
+  final MediaMetadataService mediaService;
   final DownloadManager downloadManager;
   final CoreManager coreManager;
   final LibretroFfiService ffiService;
@@ -90,12 +93,15 @@ class _ExonAppShellState extends State<ExonAppShell> {
   int _tabIndex = 0;
   GameEntry? _runningGame;
   String _runningSavePath = '';
+  String? _launchError;
   String? _preparingCoreLabel;
   String? _librarySelectedId;
   ExonPlatform? _libraryPlatformFilter;
   SettingsSection _settingsSection = SettingsSection.sources;
+  bool _isOnline = true;
   String _clockText = _nowClock();
   Timer? _clockTimer;
+  late final List<StartupTask> _startupTasks;
 
   static String _nowClock() {
     final DateTime d = DateTime.now();
@@ -105,6 +111,51 @@ class _ExonAppShellState extends State<ExonAppShell> {
   @override
   void initState() {
     super.initState();
+    _startupTasks = <StartupTask>[
+      StartupTask(
+        label: 'Depolama dizinleri ve yazma yetkisi dogrulaniyor...',
+        run: () async {
+          await widget.paths.ensureBaseDirectories();
+          await widget.paths.verifyWritePermission();
+        },
+      ),
+      StartupTask(
+        label: 'Emulator koprusu ve sistem cekirdekleri kontrol ediliyor...',
+        run: () async {
+          widget.ffiService.attachBridge();
+          for (final PlatformSpec spec in PlatformCatalog.all) {
+            await widget.coreManager.isCoreInstalled(spec.platform);
+          }
+        },
+      ),
+      StartupTask(
+        label: 'Profiller ve kontrolcu yapilandirmalari yukleniyor...',
+        run: () async {
+          await widget.profileService.load();
+          await widget.controllerService.load();
+        },
+      ),
+      StartupTask(
+        label: 'Kutuphane veritabani ve yerel ROM dosyalari taraniyor...',
+        run: () async {
+          await widget.catalogService.loadPersisted();
+        },
+      ),
+      StartupTask(
+        label: 'Medya onbellegi ve ag baglantisi kontrol ediliyor...',
+        run: () async {
+          try {
+            final List<InternetAddress> res = await InternetAddress.lookup(
+              'archive.org',
+            ).timeout(const Duration(seconds: 3));
+            _isOnline = res.isNotEmpty && res.first.rawAddress.isNotEmpty;
+          } catch (_) {
+            _isOnline = false;
+          }
+        },
+      ),
+    ];
+
     _clockTimer = Timer.periodic(const Duration(seconds: 20), (_) {
       final String next = _nowClock();
       if (next != _clockText && mounted) setState(() => _clockText = next);
@@ -137,23 +188,45 @@ class _ExonAppShellState extends State<ExonAppShell> {
       setState(() => _preparingCoreLabel = null);
     }
 
-    if (coreFile != null && widget.ffiService.attachBridge()) {
-      widget.ffiService.loadCore(coreFile.path);
-      if (game.localRomPath != null) {
-        widget.ffiService.loadGame(game.localRomPath!);
-      }
-    }
-
     final String profileId =
         widget.profileService.activeProfileId ?? 'default_profile';
     final Directory saveDir =
         widget.paths.savesDirFor(profileId, game.platform, game.id);
     await saveDir.create(recursive: true);
+    final Directory sysDir = Directory(p.join(widget.paths.coresRoot.path, 'system'));
+    await sysDir.create(recursive: true);
+
+    String? error;
+    if (coreFile == null || !await coreFile.exists()) {
+      error =
+          '${spec.coreDisplayName} indirilemedi veya diskte bulunamadi. Internet baglantinizi kontrol edip Ayarlar > Sistem Cekirdekleri altindan tekrar deneyin.';
+    } else if (game.localRomPath == null || !await File(game.localRomPath!).exists()) {
+      error =
+          'Oyun ROM dosyasi diskte bulunamadi (${game.localRomPath ?? 'yol yok'}). Oyunu Magaza veya Kutuphane uzerinden yeniden indirin.';
+    } else if (!widget.ffiService.attachBridge()) {
+      error = widget.ffiService.lastError;
+    } else {
+      widget.ffiService.setDirectories(
+        systemDir: sysDir.path,
+        saveDir: saveDir.path,
+      );
+      final int coreRc = widget.ffiService.loadCore(coreFile.path);
+      if (coreRc != 0) {
+        error = 'Cekirdek yuklenemedi (kod $coreRc): ${widget.ffiService.lastError}';
+      } else {
+        final int gameRc = widget.ffiService.loadGame(game.localRomPath!);
+        if (gameRc != 0) {
+          widget.ffiService.stopSession();
+          error = 'Oyun acilamadi (kod $gameRc): ${widget.ffiService.lastError}';
+        }
+      }
+    }
 
     if (!mounted) return;
     setState(() {
       _runningGame = game;
       _runningSavePath = p.join(saveDir.path, 'slot1.state');
+      _launchError = error;
       _stage = _ShellStage.inGame;
     });
   }
@@ -189,6 +262,7 @@ class _ExonAppShellState extends State<ExonAppShell> {
     switch (_stage) {
       case _ShellStage.boot:
         return BootSplashScreen(
+          tasks: _startupTasks,
           onFinished: () => setState(() => _stage = _ShellStage.profileSelect),
         );
       case _ShellStage.profileSelect:
@@ -222,15 +296,20 @@ class _ExonAppShellState extends State<ExonAppShell> {
           game: _runningGame!,
           targetConfig: widget.targetConfig,
           ffiService: widget.ffiService,
+          controllerService: widget.controllerService,
           saveStatePath: _runningSavePath,
+          launchError: _launchError,
           onExit: (int elapsedSec) async {
-            await widget.profileService.recordPlaySession(
-              gameId: _runningGame!.id,
-              elapsedSeconds: elapsedSec,
-            );
+            if (_launchError == null) {
+              await widget.profileService.recordPlaySession(
+                gameId: _runningGame!.id,
+                elapsedSeconds: elapsedSec,
+              );
+            }
             if (mounted) {
               setState(() {
                 _runningGame = null;
+                _launchError = null;
                 _stage = _ShellStage.home;
               });
             }
@@ -256,7 +335,6 @@ class _ExonAppShellState extends State<ExonAppShell> {
                     _buildLegendBar(),
                   ],
                 ),
-                // Ihtiyac Aninda Cekirdek Hazirlama Katmani (mockup #core-prep)
                 if (_preparingCoreLabel != null)
                   Positioned.fill(
                     child: ColoredBox(
@@ -281,7 +359,7 @@ class _ExonAppShellState extends State<ExonAppShell> {
                               ),
                               const SizedBox(height: 8),
                               Text(
-                                '$_preparingCoreLabel indiriliyor. Bu islem yalnizca ilk acilista yapilir.',
+                                '$_preparingCoreLabel indiriliyor ve kuruluyor. Bu islem yalnizca ilk acilista yapilir.',
                                 textAlign: TextAlign.center,
                                 style: const TextStyle(
                                   color: ExonColors.textSecondary,
@@ -339,25 +417,32 @@ class _ExonAppShellState extends State<ExonAppShell> {
           const SizedBox(width: 6),
           const ExonKbdChip(label: 'E', subtle: true),
           const Spacer(),
-          // Bagli kontrolcu gostergesi
-          InkWell(
-            onTap: () => setState(() => _tabIndex = 4),
-            borderRadius: BorderRadius.circular(6),
-            child: const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              child: Row(
-                children: <Widget>[
-                  Icon(Icons.sports_esports_outlined,
-                      size: 16, color: ExonColors.textSecondary),
-                  SizedBox(width: 5),
-                  Text('2',
-                      style: TextStyle(
-                          fontSize: 13, color: ExonColors.textSecondary)),
-                ],
-              ),
-            ),
+          AnimatedBuilder(
+            animation: widget.controllerService,
+            builder: (BuildContext _, Widget? __) {
+              final int conn = widget.controllerService.slots
+                  .where((s) => s.status.name == 'connected')
+                  .length;
+              return InkWell(
+                onTap: () => setState(() => _tabIndex = 4),
+                borderRadius: BorderRadius.circular(6),
+                child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  child: Row(
+                    children: <Widget>[
+                      const Icon(Icons.sports_esports_outlined,
+                          size: 16, color: ExonColors.textSecondary),
+                      const SizedBox(width: 5),
+                      Text('$conn',
+                          style: const TextStyle(
+                              fontSize: 13, color: ExonColors.textSecondary)),
+                    ],
+                  ),
+                ),
+              );
+            },
           ),
-          // Aktif indirme mini rozeti
           AnimatedBuilder(
             animation: widget.downloadManager,
             builder: (BuildContext _, Widget? __) {
@@ -400,17 +485,21 @@ class _ExonAppShellState extends State<ExonAppShell> {
               );
             },
           ),
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 10),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
             child: Row(
               children: <Widget>[
-                Icon(Icons.wifi, size: 15, color: ExonColors.textSecondary),
-                SizedBox(width: 5),
+                Icon(
+                  _isOnline ? Icons.wifi : Icons.wifi_off,
+                  size: 15,
+                  color: _isOnline ? ExonColors.textSecondary : ExonColors.err,
+                ),
+                const SizedBox(width: 5),
                 Text(
-                  'Cevrimici',
+                  _isOnline ? 'Cevrimici' : 'Cevrimdisi',
                   style: TextStyle(
                     fontSize: 12.5,
-                    color: ExonColors.textSecondary,
+                    color: _isOnline ? ExonColors.textSecondary : ExonColors.err,
                   ),
                 ),
               ],
@@ -572,6 +661,7 @@ class _ExonAppShellState extends State<ExonAppShell> {
           catalogService: widget.catalogService,
           downloadManager: widget.downloadManager,
           profileService: widget.profileService,
+          mediaService: widget.mediaService,
           languageCode: lang,
           onLaunchGame: _launchGame,
           onOpenDownloads: () => _openDownloadDrawer(context),
@@ -602,7 +692,7 @@ class _ExonAppShellState extends State<ExonAppShell> {
           },
         );
       case 4:
-        return const ControllersView();
+        return ControllersView(controllerService: widget.controllerService);
       case 5:
       default:
         return SettingsView(

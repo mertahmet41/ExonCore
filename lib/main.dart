@@ -3,9 +3,11 @@ import 'package:flutter/material.dart';
 import 'config/build_target.dart';
 import 'models/download_task.dart';
 import 'models/game.dart';
+import 'services/controller_service.dart';
 import 'services/core_manager.dart';
 import 'services/download_manager.dart';
 import 'services/libretro_ffi_service.dart';
+import 'services/media_metadata_service.dart';
 import 'services/onboarding_machine.dart';
 import 'services/profile_service.dart';
 import 'services/storage_paths.dart';
@@ -13,7 +15,7 @@ import 'services/store_catalog_service.dart';
 import 'services/update_service.dart';
 import 'ui/app_shell.dart';
 
-const String kAppVersion = '0.1.2';
+const String kAppVersion = '0.1.3';
 const String kGithubOwner = String.fromEnvironment(
   'EXON_GH_OWNER',
   defaultValue: 'mertahmet41',
@@ -29,16 +31,14 @@ Future<void> main() async {
   final BuildTargetConfig targetConfig = BuildTargetConfig.resolve();
   final StoragePaths paths = await StoragePaths.initialize();
   final ProfileService profileService = ProfileService(paths);
-  await profileService.load();
+  final ControllerService controllerService = ControllerService(paths);
 
   final OnboardingMachine onboardingMachine = OnboardingMachine(
     verifyStoragePermission: paths.verifyWritePermission,
   );
 
-  // Sahte/bos ornek oyun eklenmez; yalnizca kullanicinin ekledigi kaynaklar ve
-  // diskteki gercek /roms/{platform}/ oyunlari yuklenir.
   final StoreCatalogService catalogService = StoreCatalogService(paths: paths);
-  await catalogService.loadPersisted();
+  final MediaMetadataService mediaService = MediaMetadataService(paths: paths);
 
   final DownloadManager downloadManager = DownloadManager(
     paths: paths,
@@ -46,9 +46,19 @@ Future<void> main() async {
       if (task.type != DownloadItemType.rom) return;
       for (final GameEntry g in catalogService.allGames) {
         if (g.id == task.id) {
-          catalogService.updateGameEntry(
-            g.copyWith(isInstalled: true, localRomPath: resolvedFilePath),
-          );
+          final GameEntry installed =
+              g.copyWith(isInstalled: true, localRomPath: resolvedFilePath);
+          catalogService.updateGameEntry(installed);
+          mediaService
+              .hydrateIfNeeded(
+            installed,
+            languageCode: onboardingMachine.state.languageCode,
+          )
+              .then((GameMediaCache? cache) {
+            if (cache != null) {
+              catalogService.updateGameEntry(installed.copyWith(media: cache));
+            }
+          });
           break;
         }
       }
@@ -73,8 +83,10 @@ Future<void> main() async {
       targetConfig: targetConfig,
       paths: paths,
       profileService: profileService,
+      controllerService: controllerService,
       onboardingMachine: onboardingMachine,
       catalogService: catalogService,
+      mediaService: mediaService,
       downloadManager: downloadManager,
       coreManager: coreManager,
       ffiService: ffiService,

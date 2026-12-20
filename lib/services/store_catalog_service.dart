@@ -711,6 +711,48 @@ class StoreCatalogService extends ChangeNotifier {
     return added;
   }
 
+  /// Archive.org uzerinde canli arama yapar ve eslesen koleksiyon/dosyalari kataloga ekler.
+  Future<int> searchArchiveOrgLive(String queryText, {ExonPlatform? platform}) async {
+    final String q = queryText.trim();
+    if (q.isEmpty) return 0;
+    _isScanning = true;
+    _log('Archive.org canli arama: "$q"', 'acc');
+    try {
+      final String platTerm = platform != null
+          ? ' AND ${PlatformCatalog.byPlatform(platform).shortLabel}'
+          : '';
+      final Uri uri = Uri.https('archive.org', '/advancedsearch.php', <String, String>{
+        'q': '($q)$platTerm AND mediatype:(software)',
+        'fl[]': 'identifier',
+        'rows': '5',
+        'output': 'json',
+      });
+      final http.Response res =
+          await _http.get(uri, headers: _headers).timeout(const Duration(seconds: 15));
+      if (res.statusCode < 200 || res.statusCode >= 300) return 0;
+      final Map<String, dynamic> data = jsonDecode(res.body) as Map<String, dynamic>;
+      final List<dynamic> docs =
+          ((data['response'] as Map<String, dynamic>?)?['docs'] as List<dynamic>?) ??
+              <dynamic>[];
+      int totalAdded = 0;
+      for (final dynamic d in docs) {
+        if (d is! Map<String, dynamic>) continue;
+        final String id = (d['identifier'] as String?) ?? '';
+        if (id.isEmpty) continue;
+        try {
+          totalAdded += await importFromUrl(
+            'https://archive.org/details/$id',
+            forcedPlatform: platform,
+          );
+        } catch (_) {}
+      }
+      return totalAdded;
+    } finally {
+      _isScanning = false;
+      notifyListeners();
+    }
+  }
+
   static String _buildGameId(String platformDir, String cleanTitle) {
     final String slug = cleanTitle
         .toLowerCase()
