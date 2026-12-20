@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 
 import '../models/game.dart';
 import '../models/platform_core.dart';
+import 'game_title_resolver.dart';
 import 'storage_paths.dart';
 
 enum StoreSortBy {
@@ -172,7 +173,10 @@ class StoreCatalogService extends ChangeNotifier {
     base = base.replaceAll(RegExp(r'\s*\([^)]*\)'), '');
     base = base.replaceAll(RegExp(r'\s*\[[^\]]*\]'), '');
     base = base.replaceAll('_', ' ').replaceAll(RegExp(r'\s{2,}'), ' ');
-    return base.trim();
+    final String cleaned = base.trim();
+    final ResolvedGameMeta? meta = GameTitleResolver.resolve(decoded);
+    if (meta != null) return meta.fullTitle;
+    return cleaned;
   }
 
   /// Dosya uzantisindan veya URL/sayfa baglamindan platformu tespit eder.
@@ -360,18 +364,40 @@ class StoreCatalogService extends ChangeNotifier {
               translatedDescriptionTr: loadedMedia.translatedDescriptionTr,
             );
           }
+          final String rawTitle = decodeHtmlEntities(m['title'] as String);
+          final String rawFile = m['fileName'] as String? ?? '';
+          final ResolvedGameMeta? resolved =
+              GameTitleResolver.resolve(rawFile.isNotEmpty ? rawFile : rawTitle) ??
+                  GameTitleResolver.resolve(rawTitle);
+          final String rawDesc =
+              decodeHtmlEntities(m['originalDescription'] as String? ?? '');
+          final bool isGenericDesc = rawDesc.isEmpty ||
+              rawDesc.startsWith('Yerel /roms/') ||
+              rawDesc.startsWith('Archive.org') ||
+              rawDesc.length < 24;
+          final String rawGenre =
+              decodeHtmlEntities(m['genre'] as String? ?? 'Klasik');
+          final String rawDev =
+              decodeHtmlEntities(m['developer'] as String? ?? 'Bilinmiyor');
           _games.add(
             GameEntry(
               id: m['id'] as String,
-              title: decodeHtmlEntities(m['title'] as String),
+              title: resolved?.fullTitle ?? rawTitle,
               platform: plat,
-              genre: decodeHtmlEntities(m['genre'] as String? ?? 'Klasik'),
-              year: (m['year'] as num?)?.toInt() ?? 1990,
+              genre: (rawGenre == 'Klasik' && resolved != null)
+                  ? resolved.genre
+                  : rawGenre,
+              year: ((m['year'] as num?)?.toInt() ?? 1990) == 1990 &&
+                      resolved != null
+                  ? resolved.year
+                  : ((m['year'] as num?)?.toInt() ?? 1990),
               sizeBytes: (m['sizeBytes'] as num?)?.toInt() ?? 0,
-              fileName: m['fileName'] as String? ?? '',
+              fileName: rawFile,
               originalDescription:
-                  decodeHtmlEntities(m['originalDescription'] as String? ?? ''),
-              developer: decodeHtmlEntities(m['developer'] as String? ?? 'Bilinmiyor'),
+                  (isGenericDesc && resolved != null) ? resolved.descriptionTr : rawDesc,
+              developer: (rawDev == 'Bilinmiyor' && resolved != null)
+                  ? resolved.developer
+                  : rawDev,
               tags: ((m['tags'] as List<dynamic>?) ?? <dynamic>[])
                   .map((dynamic e) => e.toString())
                   .toList(),
@@ -420,18 +446,22 @@ class StoreCatalogService extends ChangeNotifier {
           );
         } else {
           final int size = await ent.length();
+          final ResolvedGameMeta? meta = GameTitleResolver.resolve(name);
+          final String fullTitle = meta?.fullTitle ?? title;
           _games.add(
             GameEntry(
-              id: '${spec.dirName}_${title.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '_')}',
-              title: title,
+              id: '${spec.dirName}_${fullTitle.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '_')}',
+              title: fullTitle,
               platform: spec.platform,
-              genre: 'Klasik',
-              year: 1990,
+              genre: meta?.genre ?? 'Klasik',
+              year: meta?.year ?? 1990,
               sizeBytes: size,
               fileName: name,
-              originalDescription: 'Yerel /roms/${spec.dirName}/ dizininden algilandi.',
+              originalDescription: meta?.descriptionTr ??
+                  'Yerel /roms/${spec.dirName}/ dizininden algılandı.',
+              developer: meta?.developer ?? 'Bilinmiyor',
               tags: <String>[spec.shortLabel, 'Yerel'],
-              popularity: 80,
+              popularity: 85,
               localRomPath: ent.path,
               isInstalled: true,
             ),

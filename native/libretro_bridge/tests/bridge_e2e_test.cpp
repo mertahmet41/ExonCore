@@ -75,13 +75,19 @@ static bool test_core_with_rom(const std::string& core_path, const std::string& 
   }
 
   int32_t save_rc = exon_save_state_to_file(state_path.c_str());
-  int32_t load_rc = (save_rc == 0) ? exon_load_state_from_file(state_path.c_str()) : -1;
-  std::printf("[CALISIYOR] ROM+Frame+Audio+SaveState OK: %s (%ux%u, %.1f FPS, RGBA=%zu B, save=%d, load=%d)\n",
-              core_path.c_str(), info.width, info.height, info.fps, video_bytes, save_rc, load_rc);
+  // Oyunu kapat -> yeniden ac -> kayitli slottan yukle -> kare calistir
+  exon_unload_game();
+  int32_t reload_rc = exon_load_game(rom_path.c_str());
+  int32_t load_rc = (save_rc == 0 && reload_rc == 0) ? exon_load_state_from_file(state_path.c_str()) : -1;
+  if (load_rc == 0) {
+    exon_run_frame();
+  }
+  std::printf("[CALISIYOR] ROM+Frame+Audio+SaveReloadLoad OK: %s (%ux%u, %.1f FPS, RGBA=%zu B, save=%d, reload=%d, load=%d)\n",
+              core_path.c_str(), info.width, info.height, info.fps, video_bytes, save_rc, reload_rc, load_rc);
 
   exon_unload_game();
   exon_unload_core();
-  return save_rc == 0 && load_rc == 0;
+  return save_rc == 0 && reload_rc == 0 && load_rc == 0;
 }
 
 int main(int argc, char** argv) {
@@ -94,7 +100,7 @@ int main(int argc, char** argv) {
 
   const std::string nes_rom = work_dir + "/e2e_test.nes";
   const std::string a26_rom = work_dir + "/e2e_test.a26";
-  const std::string state_file = work_dir + "/e2e_slot1.state";
+  const std::string state_file = work_dir + "/nested_saves/profile1/e2e_slot1.state";
   if (!write_minimal_nes_rom(nes_rom) || !write_minimal_a26_rom(a26_rom)) {
     std::printf("[BOZUK] Test ROM dosyalari yazilamadi.\n");
     return 2;

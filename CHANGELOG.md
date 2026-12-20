@@ -2,6 +2,14 @@
 
 Tum onemli degisiklikler bu dosyada Semantik Surumleme (`vMAJOR.MINOR.PATCH`) standardina gore belgelenir.
 
+## [0.1.7] - 2026-12-20
+
+### Tam Oyun Adları, Kapak İndeksleyici, Android TV Kumanda, Save State ve Oyuna Özel Makrolar
+- **Tam Oyun Adları ve Gerçek Kapak İndeksleyici**: `GameTitleResolver` ile `sf2ce`, `dino`, `captcomm`, `mslug` gibi kısa romset adları resmi tam oyun adlarına, çıkış yılına, türe, geliştiriciye ve Türkçe açıklamalara çözümlenir. `MediaMetadataService`, resmi `libretro-thumbnails` GitHub dosya indeksini önbellekleyerek gerçek kapak/ekran görüntülerini yüksek doğrulukla eşleştirir.
+- **Android TV Kumanda / D-Pad Navigasyonu**: `MaterialApp` kök seviyesinde `DPAD_CENTER` (`select`), `Enter`, `NumpadEnter` ve `GameButtonA` tuşları `ActivateIntent` ile eşlendi; `Oyuncu 1` ve ilk kartlara otomatik odak (`autofocus`) ve belirgin mavi odak çerçevesi eklendi. `AndroidManifest.xml` içinde `android.software.leanback` (`required="false"`) ve `LEANBACK_LAUNCHER` doğrulandı.
+- **Save State / Hızlı Kayıt Kök Neden Düzeltmesi**: C++17 köprüsünde eksik kayıt dizinlerini otomatik oluşturma, atomik yazma ve ilk kare ısınma yeniden denemesi eklendi. Oyun içi menüde 3 slotlu kayıt, tarih/saat ve küçük ekran görüntüsü önizlemesi sunulur.
+- **Oyun İçi `Esc` Menüsünde Oyuna Özel Makrolar**: Street Fighter (`Aduket`, `Shoryuken`, `Tatsumaki`, `Süper Kombo`), Mortal Kombat, KOF/SNK, Beat 'em up ve genel oyunlar için sağ/sol yön aynalamalı, kare zamanlamalı (frame-timed) makrolar ve kullanıcı özel makro oluşturucu eklendi.
+
 ## [0.1.6] - 2026-12-20
 
 ### 1:1 Mockup Uyumu, FBNeo Parent/BIOS Çözümleyici ve Commodore 64 (C64)

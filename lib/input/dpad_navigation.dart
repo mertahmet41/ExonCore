@@ -36,22 +36,29 @@ class ConsoleDpadScope extends StatelessWidget {
 
         final LogicalKeyboardKey key = event.logicalKey;
         if (_isEditingText()) {
-          if (key == LogicalKeyboardKey.escape) {
+          if (key == LogicalKeyboardKey.escape ||
+              key == LogicalKeyboardKey.goBack) {
             FocusManager.instance.primaryFocus?.unfocus();
             return KeyEventResult.handled;
           }
           return KeyEventResult.ignored;
         }
 
-        if (key == LogicalKeyboardKey.keyQ && onPreviousTab != null) {
+        if ((key == LogicalKeyboardKey.keyQ ||
+                key == LogicalKeyboardKey.gameButtonLeft1) &&
+            onPreviousTab != null) {
           onPreviousTab!();
           return KeyEventResult.handled;
         }
-        if (key == LogicalKeyboardKey.keyE && onNextTab != null) {
+        if ((key == LogicalKeyboardKey.keyE ||
+                key == LogicalKeyboardKey.gameButtonRight1) &&
+            onNextTab != null) {
           onNextTab!();
           return KeyEventResult.handled;
         }
-        if (key == LogicalKeyboardKey.escape && onBack != null) {
+        if ((key == LogicalKeyboardKey.escape ||
+                key == LogicalKeyboardKey.goBack) &&
+            onBack != null) {
           onBack!();
           return KeyEventResult.handled;
         }

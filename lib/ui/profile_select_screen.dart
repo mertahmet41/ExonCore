@@ -318,11 +318,12 @@ class _ProfileSelectScreenState extends State<ProfileSelectScreen> {
                             runSpacing: 28,
                             alignment: WrapAlignment.center,
                             children: <Widget>[
-                              for (final UserProfile p in profiles)
+                              for (int idx = 0; idx < profiles.length; idx++)
                                 _NetflixProfileTile(
-                                  profile: p,
+                                  profile: profiles[idx],
                                   manageMode: _manageMode,
-                                  onTap: () => _onTileTap(p),
+                                  autofocus: idx == 0,
+                                  onTap: () => _onTileTap(profiles[idx]),
                                 ),
                               _NetflixAddTile(
                                 label: widget.strings.addProfile,
@@ -377,11 +378,13 @@ class _NetflixProfileTile extends StatefulWidget {
     required this.profile,
     required this.manageMode,
     required this.onTap,
+    this.autofocus = false,
   });
 
   final UserProfile profile;
   final bool manageMode;
   final VoidCallback onTap;
+  final bool autofocus;
 
   @override
   State<_NetflixProfileTile> createState() => _NetflixProfileTileState();
@@ -389,49 +392,66 @@ class _NetflixProfileTile extends StatefulWidget {
 
 class _NetflixProfileTileState extends State<_NetflixProfileTile> {
   bool _hover = false;
+  bool _focused = false;
 
   @override
   Widget build(BuildContext context) {
+    final bool active = _hover || _focused;
     final bool hasPhoto = widget.profile.avatarImagePath != null &&
         widget.profile.avatarImagePath!.isNotEmpty &&
         File(widget.profile.avatarImagePath!).existsSync();
     final Color tileColor = Color(widget.profile.avatarColorHex);
 
-    return MouseRegion(
-      onEnter: (_) => setState(() => _hover = true),
-      onExit: (_) => setState(() => _hover = false),
-      child: Focus(
-        onFocusChange: (bool f) => setState(() => _hover = f),
-        child: GestureDetector(
-          onTap: widget.onTap,
-          child: SizedBox(
-            width: 156,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                AnimatedScale(
-                  scale: _hover ? 1.07 : 1.0,
-                  duration: const Duration(milliseconds: 170),
-                  curve: Curves.easeOutCubic,
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 160),
-                    width: 148,
-                    height: 148,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(10),
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: <Color>[
-                          tileColor,
-                          Color.lerp(tileColor, ExonColors.bg0, 0.45)!,
-                        ],
-                      ),
-                      border: Border.all(
-                        color: _hover ? Colors.white : ExonColors.line2,
-                        width: _hover ? 3 : 1.5,
-                      ),
+    return FocusableActionDetector(
+      autofocus: widget.autofocus,
+      onShowHoverHighlight: (bool v) => setState(() => _hover = v),
+      onShowFocusHighlight: (bool v) => setState(() => _focused = v),
+      actions: <Type, Action<Intent>>{
+        ActivateIntent: CallbackAction<ActivateIntent>(
+          onInvoke: (_) {
+            widget.onTap();
+            return null;
+          },
+        ),
+      },
+      child: GestureDetector(
+        onTap: widget.onTap,
+        child: SizedBox(
+          width: 156,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              AnimatedScale(
+                scale: active ? 1.07 : 1.0,
+                duration: const Duration(milliseconds: 170),
+                curve: Curves.easeOutCubic,
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 160),
+                  width: 148,
+                  height: 148,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(10),
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: <Color>[
+                        tileColor,
+                        Color.lerp(tileColor, ExonColors.bg0, 0.45)!,
+                      ],
                     ),
+                    border: Border.all(
+                      color: active ? ExonColors.accent : ExonColors.line2,
+                      width: active ? 3.5 : 1.5,
+                    ),
+                    boxShadow: active
+                        ? const <BoxShadow>[
+                            BoxShadow(
+                              color: ExonColors.accentRing,
+                              spreadRadius: 4,
+                            ),
+                          ]
+                        : null,
+                  ),
                     clipBehavior: Clip.antiAlias,
                     child: Stack(
                       fit: StackFit.expand,
@@ -475,32 +495,31 @@ class _NetflixProfileTileState extends State<_NetflixProfileTile> {
                             ),
                           ),
                       ],
-                    ),
                   ),
                 ),
-                const SizedBox(height: 14),
-                Text(
-                  widget.profile.displayName,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: _hover ? FontWeight.w700 : FontWeight.w500,
-                    color: _hover
-                        ? ExonColors.textPrimary
-                        : ExonColors.textSecondary,
-                  ),
+              ),
+              const SizedBox(height: 14),
+              Text(
+                widget.profile.displayName,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                  color: active
+                      ? ExonColors.textPrimary
+                      : ExonColors.textSecondary,
                 ),
-                const SizedBox(height: 3),
-                Text(
-                  formatPlayDuration(widget.profile.totalPlaySeconds()),
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: ExonColors.textMuted,
-                  ),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                formatPlayDuration(widget.profile.totalPlaySeconds()),
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: ExonColors.textMuted,
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
@@ -519,12 +538,22 @@ class _NetflixAddTile extends StatefulWidget {
 
 class _NetflixAddTileState extends State<_NetflixAddTile> {
   bool _hover = false;
+  bool _focused = false;
 
   @override
   Widget build(BuildContext context) {
-    return MouseRegion(
-      onEnter: (_) => setState(() => _hover = true),
-      onExit: (_) => setState(() => _hover = false),
+    final bool active = _hover || _focused;
+    return FocusableActionDetector(
+      onShowHoverHighlight: (bool v) => setState(() => _hover = v),
+      onShowFocusHighlight: (bool v) => setState(() => _focused = v),
+      actions: <Type, Action<Intent>>{
+        ActivateIntent: CallbackAction<ActivateIntent>(
+          onInvoke: (_) {
+            widget.onTap();
+            return null;
+          },
+        ),
+      },
       child: GestureDetector(
         onTap: widget.onTap,
         child: SizedBox(
@@ -533,23 +562,31 @@ class _NetflixAddTileState extends State<_NetflixAddTile> {
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
               AnimatedScale(
-                scale: _hover ? 1.07 : 1.0,
+                scale: active ? 1.07 : 1.0,
                 duration: const Duration(milliseconds: 170),
                 child: Container(
                   width: 148,
                   height: 148,
                   decoration: BoxDecoration(
-                    color: _hover ? ExonColors.surface2 : ExonColors.surface,
+                    color: active ? ExonColors.surface2 : ExonColors.surface,
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(
-                      color: _hover ? ExonColors.accent : ExonColors.line2,
-                      width: _hover ? 2 : 1.5,
+                      color: active ? ExonColors.accent : ExonColors.line2,
+                      width: active ? 3 : 1.5,
                     ),
+                    boxShadow: active
+                        ? const <BoxShadow>[
+                            BoxShadow(
+                              color: ExonColors.accentRing,
+                              spreadRadius: 4,
+                            ),
+                          ]
+                        : null,
                   ),
                   child: Icon(
                     Icons.add,
                     size: 52,
-                    color: _hover
+                    color: active
                         ? ExonColors.textPrimary
                         : ExonColors.textSecondary,
                   ),
@@ -560,7 +597,7 @@ class _NetflixAddTileState extends State<_NetflixAddTile> {
                 widget.label,
                 style: TextStyle(
                   fontSize: 16,
-                  color: _hover
+                  color: active
                       ? ExonColors.textPrimary
                       : ExonColors.textSecondary,
                 ),

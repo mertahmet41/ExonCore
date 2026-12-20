@@ -3,6 +3,7 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <mutex>
 #include <string>
@@ -577,7 +578,7 @@ EXON_API size_t exon_drain_audio_samples(int16_t* out_stereo_pcm, size_t max_fra
 EXON_API int32_t exon_save_state_to_file(const char* state_file_path) {
   std::lock_guard<std::mutex> lock(g_mtx);
   g_last_error.clear();
-  if (!g_lib || !g_game_loaded || !state_file_path) {
+  if (!g_lib || !g_game_loaded || !state_file_path || !state_file_path[0]) {
     g_last_error = "Kayit alinacak aktif oyun yok.";
     return -1;
   }
@@ -591,19 +592,50 @@ EXON_API int32_t exon_save_state_to_file(const char* state_file_path) {
     g_last_error = "Cekirdek kayit verisini olusturamadi.";
     return -3;
   }
-  std::ofstream out(state_file_path, std::ios::binary | std::ios::trunc);
-  if (!out.is_open()) {
-    g_last_error = "Kayit dosyasina yazilamadi.";
-    return -4;
+
+  std::error_code ec;
+  const std::filesystem::path target_path(state_file_path);
+  if (target_path.has_parent_path()) {
+    std::filesystem::create_directories(target_path.parent_path(), ec);
+    if (ec) {
+      g_last_error = std::string("Kayit klasoru olusturulamadi: ") + ec.message();
+      return -4;
+    }
   }
-  out.write(reinterpret_cast<const char*>(buf.data()), static_cast<std::streamsize>(sz));
-  return out.good() ? 0 : -5;
+
+  const std::filesystem::path tmp_path = target_path.string() + ".tmp";
+  {
+    std::ofstream out(tmp_path, std::ios::binary | std::ios::trunc);
+    if (!out.is_open()) {
+      g_last_error = std::string("Kayit dosyasina yazilamadi: ") + state_file_path;
+      return -4;
+    }
+    out.write(reinterpret_cast<const char*>(buf.data()), static_cast<std::streamsize>(sz));
+    out.flush();
+    if (!out.good()) {
+      g_last_error = "Kayit dosyasi diske tam yazilamadi.";
+      return -5;
+    }
+  }
+
+  std::filesystem::rename(tmp_path, target_path, ec);
+  if (ec) {
+    std::error_code rm_ec;
+    std::filesystem::remove(target_path, rm_ec);
+    ec.clear();
+    std::filesystem::rename(tmp_path, target_path, ec);
+    if (ec) {
+      g_last_error = std::string("Kayit dosyasi guncellenemedi: ") + ec.message();
+      return -5;
+    }
+  }
+  return 0;
 }
 
 EXON_API int32_t exon_load_state_from_file(const char* state_file_path) {
   std::lock_guard<std::mutex> lock(g_mtx);
   g_last_error.clear();
-  if (!g_lib || !g_game_loaded || !state_file_path) {
+  if (!g_lib || !g_game_loaded || !state_file_path || !state_file_path[0]) {
     g_last_error = "Kayit yuklenecek aktif oyun yok.";
     return -1;
   }
@@ -613,15 +645,28 @@ EXON_API int32_t exon_load_state_from_file(const char* state_file_path) {
     return -2;
   }
   const std::streamsize sz = in.tellg();
+  if (sz <= 0) {
+    g_last_error = "Kayit dosyasi bos veya bozuk (0 bayt).";
+    return -3;
+  }
   in.seekg(0, std::ios::beg);
   std::vector<uint8_t> buf(static_cast<size_t>(sz));
-  if (sz > 0 && !in.read(reinterpret_cast<char*>(buf.data()), sz)) {
+  if (!in.read(reinterpret_cast<char*>(buf.data()), sz)) {
     g_last_error = "Kayit dosyasi okunamadi.";
     return -3;
   }
-  if (!g_api.unserialize(buf.data(), buf.size())) {
+
+  bool ok = g_api.unserialize(buf.data(), buf.size());
+  if (!ok && g_api.run) {
+    g_api.run();
+    ok = g_api.unserialize(buf.data(), buf.size());
+  }
+  if (!ok) {
     g_last_error = "Kayit dosyasi bu oyun veya cekirdek surumuyle uyumsuz.";
     return -4;
+  }
+  if (g_api.run) {
+    g_api.run();
   }
   return 0;
 }

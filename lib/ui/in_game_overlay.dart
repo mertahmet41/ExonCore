@@ -1,8 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:path/path.dart' as p;
 
 import '../config/build_target.dart';
 import '../i18n/app_strings.dart';
@@ -10,22 +13,40 @@ import '../models/game.dart';
 import '../models/platform_core.dart';
 import '../services/app_settings_service.dart';
 import '../services/controller_service.dart';
+import '../services/game_macro_service.dart';
 import '../services/libretro_ffi_service.dart';
 import '../theme/exon_theme.dart';
 
+class _SaveSlotInfo {
+  const _SaveSlotInfo({
+    required this.slotIndex,
+    required this.statePath,
+    required this.thumbPath,
+    required this.exists,
+    this.savedAt,
+  });
+
+  final int slotIndex;
+  final String statePath;
+  final String thumbPath;
+  final bool exists;
+  final DateTime? savedAt;
+}
+
 /// Oyun ici katman:
-/// - `RawImage` tam boyutlu (width/height infinity) cizilir — kucuk pencere sorunu cozuldu
-/// - Ekran/Goruntu ayarlari (Tam Ekran/Pencere, 4:3/16:9/Doldur, Keskin/Yumusak/CRT)
-///   anlik uygulanir ve `AppSettingsService`'e kalici kaydedilir
-/// - `HardwareKeyboard.instance.addHandler` ile focus kaybi olmadan PC Klavye /
-///   Atari Kolu / Modern Gamepad tuslari dogrudan libretro port 0'a iletilir
+/// - `RawImage` tam boyutlu cizilir (4:3, 16:9, Ekrana Sigdir + Keskin/Yumusak/CRT)
+/// - 3 slotlu gercek Save State + tarih/saat + kucuk ekran goruntusu onizlemesi
+/// - Esc / TV Kumandasi Menu/Back menusu icinde oyuna ozel Makrolar (Aduket, Shoryuken vb.)
+///   ve kullanicinin kendi ozel makrosunu olusturma destegi
 class InGameOverlay extends StatefulWidget {
   const InGameOverlay({
     super.key,
     required this.game,
+    required this.profileId,
     required this.targetConfig,
     required this.ffiService,
     required this.controllerService,
+    required this.macroService,
     required this.settingsService,
     required this.strings,
     required this.saveStatePath,
@@ -34,9 +55,11 @@ class InGameOverlay extends StatefulWidget {
   });
 
   final GameEntry game;
+  final String profileId;
   final BuildTargetConfig targetConfig;
   final LibretroFfiService ffiService;
   final ControllerService controllerService;
+  final GameMacroService macroService;
   final AppSettingsService settingsService;
   final AppStrings strings;
   final String saveStatePath;
@@ -55,11 +78,21 @@ class _InGameOverlayState extends State<InGameOverlay> {
   ui.Image? _frameImage;
   bool _decoding = false;
   String? _toast;
+  int _selectedSlot = 1;
+  bool _facingRight = true;
+  List<_SaveSlotInfo> _slots = const <_SaveSlotInfo>[];
+
+  String get _saveDir => p.dirname(widget.saveStatePath);
+
+  String _slotStatePath(int slot) => p.join(_saveDir, 'slot_$slot.state');
+  String _slotThumbPath(int slot) => p.join(_saveDir, 'slot_$slot.png');
+  String _slotMetaPath(int slot) => p.join(_saveDir, 'slot_$slot.json');
 
   @override
   void initState() {
     super.initState();
     HardwareKeyboard.instance.addHandler(_handleHardwareKey);
+    _refreshSlots();
     if (widget.launchError == null) {
       _frameTimer = Timer.periodic(const Duration(milliseconds: 16), (_) {
         if (_quickMenuOpen || !widget.ffiService.isBridgeAttached) return;
@@ -96,22 +129,210 @@ class _InGameOverlayState extends State<InGameOverlay> {
     super.dispose();
   }
 
+  Future<void> _refreshSlots() async {
+    final List<_SaveSlotInfo> next = <_SaveSlotInfo>[];
+    for (int s = 1; s <= 3; s++) {
+      final File stFile = File(_slotStatePath(s));
+      final File metaFile = File(_slotMetaPath(s));
+      final bool exists = await stFile.exists() && (await stFile.length()) > 0;
+      DateTime? savedAt;
+      if (exists) {
+        if (await metaFile.exists()) {
+          try {
+            final Map<String, dynamic> j =
+                jsonDecode(await metaFile.readAsString()) as Map<String, dynamic>;
+            savedAt = DateTime.tryParse(j['savedAt'] as String? ?? '');
+          } catch (_) {}
+        }
+        savedAt ??= await stFile.lastModified();
+      }
+      next.add(
+        _SaveSlotInfo(
+          slotIndex: s,
+          statePath: stFile.path,
+          thumbPath: _slotThumbPath(s),
+          exists: exists,
+          savedAt: savedAt,
+        ),
+      );
+    }
+    if (mounted) setState(() => _slots = next);
+  }
+
+  Future<void> _saveToSlot(int slot) async {
+    final Directory dir = Directory(_saveDir);
+    if (!await dir.exists()) await dir.create(recursive: true);
+
+    final int rc = widget.ffiService.saveStateToFile(_slotStatePath(slot));
+    if (rc != 0) {
+      _showNotice('Kayıt hatası: ${widget.ffiService.lastError}');
+      return;
+    }
+
+    // Tarih/saat metadatasi ve anlik ekran goruntusu kaydet
+    final DateTime now = DateTime.now();
+    try {
+      await File(_slotMetaPath(slot)).writeAsString(
+        jsonEncode(<String, dynamic>{
+          'slot': slot,
+          'gameId': widget.game.id,
+          'savedAt': now.toIso8601String(),
+        }),
+        flush: true,
+      );
+      if (_frameImage != null) {
+        final ByteData? pngData =
+            await _frameImage!.toByteData(format: ui.ImageByteFormat.png);
+        if (pngData != null) {
+          await File(_slotThumbPath(slot)).writeAsBytes(
+            pngData.buffer.asUint8List(),
+            flush: true,
+          );
+        }
+      }
+    } catch (_) {}
+
+    await _refreshSlots();
+    _showNotice('Hızlı kayıt alındı (Slot $slot)');
+  }
+
+  Future<void> _loadFromSlot(int slot) async {
+    final int rc = widget.ffiService.loadStateFromFile(_slotStatePath(slot));
+    if (rc != 0) {
+      _showNotice('Yükleme hatası: ${widget.ffiService.lastError}');
+      return;
+    }
+    setState(() => _quickMenuOpen = false);
+    _showNotice('Slot $slot yüklendi');
+  }
+
+  Future<void> _triggerMacro(GameMacro macro) async {
+    if (_quickMenuOpen) {
+      setState(() => _quickMenuOpen = false);
+      // Menunun kapanip bir kare akmasi icin kisa bekleme
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+    _showNotice('Makro: ${macro.name}');
+    await widget.macroService.executeMacro(
+      macro: macro,
+      facingRight: _facingRight,
+      setButton: (int port, int buttonId, bool pressed) {
+        widget.ffiService.setButton(
+          port: port,
+          buttonId: buttonId,
+          pressed: pressed,
+        );
+      },
+    );
+  }
+
+  Future<void> _openCustomMacroDialog() async {
+    final TextEditingController nameCtrl = TextEditingController();
+    final TextEditingController notationCtrl =
+        TextEditingController(text: 'D, DR, R+Y');
+    String? error;
+
+    await showDialog<void>(
+      context: context,
+      builder: (BuildContext ctx) {
+        return StatefulBuilder(
+          builder: (BuildContext ctx, StateSetter setDlg) {
+            return AlertDialog(
+              backgroundColor: ExonColors.surface,
+              title: const Text('Yeni Özel Makro Oluştur'),
+              content: SizedBox(
+                width: 420,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    TextField(
+                      controller: nameCtrl,
+                      autofocus: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Makro Adı',
+                        hintText: 'Örn. Süper Aduket',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: notationCtrl,
+                      decoration: InputDecoration(
+                        labelText: 'Tuş Dizisi (virgülle ayrılmış)',
+                        hintText: 'D, DR, R+Y  (Yönler: U/D/L/R/DR/DL, Tuşlar: A/B/X/Y/L1/R1)',
+                        errorText: error,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              actions: <Widget>[
+                TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  child: const Text('Vazgeç'),
+                ),
+                ElevatedButton(
+                  onPressed: () async {
+                    final String name = nameCtrl.text.trim();
+                    final List<MacroStep> steps =
+                        GameMacroService.parseNotation(notationCtrl.text);
+                    if (name.isEmpty || steps.isEmpty) {
+                      setDlg(() => error = 'Geçerli bir ad ve tuş dizisi girin.');
+                      return;
+                    }
+                    await widget.macroService.addCustomMacro(
+                      profileId: widget.profileId,
+                      gameId: widget.game.id,
+                      name: name,
+                      comboText: notationCtrl.text.trim().toUpperCase(),
+                      steps: steps,
+                    );
+                    if (ctx.mounted) Navigator.of(ctx).pop();
+                  },
+                  child: const Text('Kaydet'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+    nameCtrl.dispose();
+    notationCtrl.dispose();
+  }
+
   bool _handleHardwareKey(KeyEvent event) {
     if (!mounted) return false;
+    final LogicalKeyboardKey key = event.logicalKey;
     if (event is KeyDownEvent &&
-        event.logicalKey == LogicalKeyboardKey.escape) {
+        (key == LogicalKeyboardKey.escape ||
+            key == LogicalKeyboardKey.goBack ||
+            key == LogicalKeyboardKey.contextMenu)) {
       if (widget.launchError != null) {
         _exitSession();
       } else {
         setState(() => _quickMenuOpen = !_quickMenuOpen);
+        if (_quickMenuOpen) _refreshSlots();
       }
       return true;
     }
     if (_quickMenuOpen || widget.launchError != null) return false;
 
-    final String lbl = event.logicalKey.keyLabel.isNotEmpty
-        ? event.logicalKey.keyLabel
-        : (event.logicalKey.debugName ?? '');
+    final String lbl = key.keyLabel.isNotEmpty
+        ? key.keyLabel
+        : (key.debugName ?? '');
+
+    // Makro kisayol tuslari (F1-F4 vb.)
+    if (event is KeyDownEvent) {
+      for (final GameMacro m in widget.macroService.macrosForGame(widget.game)) {
+        if (m.hotkey != null &&
+            m.hotkey!.toLowerCase() == lbl.toLowerCase()) {
+          _triggerMacro(m);
+          return true;
+        }
+      }
+    }
+
     final int? btnId = widget.controllerService.resolveLibretroButton(0, lbl);
     if (btnId != null) {
       final bool pressed = event is KeyDownEvent || event is KeyRepeatEvent;
@@ -126,16 +347,17 @@ class _InGameOverlayState extends State<InGameOverlay> {
   }
 
   void _showNotice(String msg) {
+    if (!mounted) return;
     setState(() => _toast = msg);
-    Future<void>.delayed(const Duration(seconds: 2), () {
-      if (mounted) setState(() => _toast = null);
+    Future<void>.delayed(const Duration(seconds: 3), () {
+      if (mounted && _toast == msg) setState(() => _toast = null);
     });
   }
 
   void _exitSession() {
     if (widget.launchError == null &&
         widget.settingsService.settings.autoSaveOnExit) {
-      widget.ffiService.saveStateToFile(widget.saveStatePath);
+      widget.ffiService.saveStateToFile(_slotStatePath(1));
     }
     final int elapsed = DateTime.now().difference(_startedAt).inSeconds;
     widget.ffiService.stopSession();
@@ -178,6 +400,11 @@ class _InGameOverlayState extends State<InGameOverlay> {
       case GameVideoFilter.crtScanlines:
         return 'Klasik CRT';
     }
+  }
+
+  String _fmtDate(DateTime dt) {
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${two(dt.day)}.${two(dt.month)}.${dt.year} ${two(dt.hour)}:${two(dt.minute)}';
   }
 
   @override
@@ -227,6 +454,7 @@ class _InGameOverlayState extends State<InGameOverlay> {
                 Align(
                   alignment: Alignment.centerRight,
                   child: ElevatedButton(
+                    autofocus: true,
                     onPressed: _exitSession,
                     child: const Text('Kütüphaneye Dön'),
                   ),
@@ -239,9 +467,14 @@ class _InGameOverlayState extends State<InGameOverlay> {
     }
 
     return AnimatedBuilder(
-      animation: widget.settingsService,
+      animation: Listenable.merge(<Listenable>[
+        widget.settingsService,
+        widget.macroService,
+      ]),
       builder: (BuildContext context, Widget? _) {
         final AppSettings st = widget.settingsService.settings;
+        final List<GameMacro> macros =
+            widget.macroService.macrosForGame(widget.game);
         final FilterQuality fq = st.videoFilter == GameVideoFilter.smoothBilinear
             ? FilterQuality.medium
             : FilterQuality.none;
@@ -302,6 +535,13 @@ class _InGameOverlayState extends State<InGameOverlay> {
           );
         }
 
+        final _SaveSlotInfo? activeSlot = _slots.isEmpty
+            ? null
+            : _slots.firstWhere(
+                (_SaveSlotInfo s) => s.slotIndex == _selectedSlot,
+                orElse: () => _slots.first,
+              );
+
         return Scaffold(
           backgroundColor: Colors.black,
           body: Stack(
@@ -320,7 +560,10 @@ class _InGameOverlayState extends State<InGameOverlay> {
                           pressed: pressed,
                         );
                       },
-                      onOpenMenu: () => setState(() => _quickMenuOpen = true),
+                      onOpenMenu: () {
+                        setState(() => _quickMenuOpen = true);
+                        _refreshSlots();
+                      },
                     ),
                   ),
                 ),
@@ -329,7 +572,10 @@ class _InGameOverlayState extends State<InGameOverlay> {
                   top: 18,
                   right: 20,
                   child: OutlinedButton(
-                    onPressed: () => setState(() => _quickMenuOpen = true),
+                    onPressed: () {
+                      setState(() => _quickMenuOpen = true);
+                      _refreshSlots();
+                    },
                     child: const Text('Menü (Esc)'),
                   ),
                 ),
@@ -359,91 +605,297 @@ class _InGameOverlayState extends State<InGameOverlay> {
                     color: Colors.black54,
                     alignment: Alignment.centerLeft,
                     child: Container(
-                      width: 360,
+                      width: 440,
                       padding: const EdgeInsets.all(24),
                       color: ExonColors.bg1,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          Text(
-                            widget.game.title,
-                            style: const TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w800,
-                              color: ExonColors.textPrimary,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            spec.name,
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: ExonColors.textMuted,
-                            ),
-                          ),
-                          const Divider(height: 28),
-                          _qmButton(widget.strings.quickMenuResume, '', () {
-                            setState(() => _quickMenuOpen = false);
-                          }),
-                          _qmButton(widget.strings.quickMenuSave, '', () {
-                            final int rc = widget.ffiService
-                                .saveStateToFile(widget.saveStatePath);
-                            _showNotice(
-                              rc == 0
-                                  ? 'Hızlı kayıt alındı (Slot 1)'
-                                  : widget.ffiService.lastError,
-                            );
-                          }),
-                          _qmButton(widget.strings.quickMenuLoad, '', () {
-                            final int rc = widget.ffiService
-                                .loadStateFromFile(widget.saveStatePath);
-                            _showNotice(
-                              rc == 0
-                                  ? 'Kayıt yüklendi'
-                                  : widget.ffiService.lastError,
-                            );
-                          }),
-                          const Divider(height: 22),
-                          _qmButton(
-                            'En-Boy Oranı',
-                            _aspectLabel(st.aspectRatio),
-                            _cycleAspect,
-                          ),
-                          _qmButton(
-                            'Görüntü Filtresi',
-                            _filterLabel(st.videoFilter),
-                            _cycleFilter,
-                          ),
-                          if (widget.targetConfig.enableTouchVirtualControls) ...<Widget>[
-                            const SizedBox(height: 10),
-                            const Text(
-                              'Sanal Kontrolcü Saydamlığı',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: ExonColors.textSecondary,
+                      child: SingleChildScrollView(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            Text(
+                              widget.game.title,
+                              style: const TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w800,
+                                color: ExonColors.textPrimary,
                               ),
                             ),
-                            Slider(
-                              value: _touchOpacity,
-                              min: 0.25,
-                              max: 0.95,
-                              onChanged: (double v) =>
-                                  setState(() => _touchOpacity = v),
+                            const SizedBox(height: 4),
+                            Text(
+                              spec.name,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: ExonColors.textMuted,
+                              ),
+                            ),
+                            const Divider(height: 24),
+                            _qmButton(
+                              widget.strings.quickMenuResume,
+                              '',
+                              () => setState(() => _quickMenuOpen = false),
+                              autofocus: true,
+                            ),
+                            const SizedBox(height: 6),
+                            const Text(
+                              'HIZLI KAYIT / YÜKLEME (SAVE STATE)',
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                letterSpacing: 1.4,
+                                fontWeight: FontWeight.w700,
+                                color: ExonColors.textMuted,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Row(
+                              children: <Widget>[
+                                for (int s = 1; s <= 3; s++)
+                                  Padding(
+                                    padding: const EdgeInsets.only(right: 8),
+                                    child: ChoiceChip(
+                                      label: Text('Slot $s'),
+                                      selected: _selectedSlot == s,
+                                      onSelected: (_) =>
+                                          setState(() => _selectedSlot = s),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            if (activeSlot != null)
+                              Container(
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(
+                                  color: ExonColors.surface,
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(color: ExonColors.line),
+                                ),
+                                child: Row(
+                                  children: <Widget>[
+                                    Container(
+                                      width: 68,
+                                      height: 46,
+                                      decoration: BoxDecoration(
+                                        color: ExonColors.bg0,
+                                        borderRadius: BorderRadius.circular(4),
+                                        border:
+                                            Border.all(color: ExonColors.line2),
+                                      ),
+                                      clipBehavior: Clip.antiAlias,
+                                      child: activeSlot.exists &&
+                                              File(activeSlot.thumbPath)
+                                                  .existsSync()
+                                          ? Image.file(
+                                              File(activeSlot.thumbPath),
+                                              fit: BoxFit.cover,
+                                              key: ValueKey<String>(
+                                                '${activeSlot.thumbPath}_${activeSlot.savedAt?.millisecondsSinceEpoch}',
+                                              ),
+                                            )
+                                          : const Icon(
+                                              Icons.save_outlined,
+                                              size: 20,
+                                              color: ExonColors.textMuted,
+                                            ),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: <Widget>[
+                                          Text(
+                                            activeSlot.exists
+                                                ? 'Slot ${activeSlot.slotIndex} Kayıtlı'
+                                                : 'Slot ${activeSlot.slotIndex} Boş',
+                                            style: const TextStyle(
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w700,
+                                              color: ExonColors.textPrimary,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            activeSlot.savedAt != null
+                                                ? _fmtDate(activeSlot.savedAt!)
+                                                : 'Henüz kayıt alınmadı',
+                                            style: const TextStyle(
+                                              fontSize: 11.5,
+                                              color: ExonColors.textMuted,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            const SizedBox(height: 8),
+                            Row(
+                              children: <Widget>[
+                                Expanded(
+                                  child: ElevatedButton.icon(
+                                    onPressed: () => _saveToSlot(_selectedSlot),
+                                    icon: const Icon(Icons.save_alt, size: 16),
+                                    label: Text('Kaydet (S$_selectedSlot)'),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: OutlinedButton.icon(
+                                    onPressed: () =>
+                                        _loadFromSlot(_selectedSlot),
+                                    icon: const Icon(Icons.restore, size: 16),
+                                    label: Text('Yükle (S$_selectedSlot)'),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const Divider(height: 24),
+                            // OYUNA OZEL MAKROLAR (Aduket, Shoryuken vb.)
+                            Row(
+                              children: <Widget>[
+                                const Expanded(
+                                  child: Text(
+                                    'MAKROLAR / ÖZEL HAREKETLER',
+                                    style: TextStyle(
+                                      fontSize: 10.5,
+                                      letterSpacing: 1.4,
+                                      fontWeight: FontWeight.w700,
+                                      color: ExonColors.textMuted,
+                                    ),
+                                  ),
+                                ),
+                                TextButton(
+                                  onPressed: () => setState(
+                                    () => _facingRight = !_facingRight,
+                                  ),
+                                  child: Text(
+                                    _facingRight ? 'Yön: Sağ →' : 'Yön: ← Sol',
+                                    style: const TextStyle(fontSize: 11.5),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            for (final GameMacro m in macros)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 6),
+                                child: OutlinedButton(
+                                  onPressed: () => _triggerMacro(m),
+                                  child: Row(
+                                    children: <Widget>[
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: <Widget>[
+                                            Text(
+                                              m.name,
+                                              style: const TextStyle(
+                                                fontSize: 13,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                            Text(
+                                              m.comboText,
+                                              style: const TextStyle(
+                                                fontSize: 11,
+                                                color: ExonColors.textMuted,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      if (m.hotkey != null)
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 6,
+                                            vertical: 2,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: ExonColors.surface2,
+                                            borderRadius:
+                                                BorderRadius.circular(4),
+                                          ),
+                                          child: Text(
+                                            m.hotkey!,
+                                            style: const TextStyle(
+                                              fontFamily: 'monospace',
+                                              fontSize: 11,
+                                              color: ExonColors.accentText,
+                                            ),
+                                          ),
+                                        ),
+                                      if (m.isCustom)
+                                        IconButton(
+                                          icon: const Icon(
+                                            Icons.delete_outline,
+                                            size: 16,
+                                            color: ExonColors.err,
+                                          ),
+                                          onPressed: () =>
+                                              widget.macroService
+                                                  .deleteCustomMacro(
+                                            profileId: widget.profileId,
+                                            gameId: widget.game.id,
+                                            macroId: m.id,
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: TextButton.icon(
+                                onPressed: _openCustomMacroDialog,
+                                icon: const Icon(Icons.add, size: 16),
+                                label: const Text('Özel Makro Oluştur'),
+                              ),
+                            ),
+                            const Divider(height: 20),
+                            _qmButton(
+                              'En-Boy Oranı',
+                              _aspectLabel(st.aspectRatio),
+                              _cycleAspect,
+                            ),
+                            _qmButton(
+                              'Görüntü Filtresi',
+                              _filterLabel(st.videoFilter),
+                              _cycleFilter,
+                            ),
+                            if (widget.targetConfig
+                                .enableTouchVirtualControls) ...<Widget>[
+                              const SizedBox(height: 10),
+                              const Text(
+                                'Sanal Kontrolcü Saydamlığı',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: ExonColors.textSecondary,
+                                ),
+                              ),
+                              Slider(
+                                value: _touchOpacity,
+                                min: 0.25,
+                                max: 0.95,
+                                onChanged: (double v) =>
+                                    setState(() => _touchOpacity = v),
+                              ),
+                            ],
+                            const SizedBox(height: 14),
+                            SizedBox(
+                              width: double.infinity,
+                              child: OutlinedButton(
+                                onPressed: _exitSession,
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: ExonColors.err,
+                                  side: const BorderSide(color: ExonColors.err),
+                                ),
+                                child: Text(widget.strings.quickMenuExit),
+                              ),
                             ),
                           ],
-                          const Spacer(),
-                          SizedBox(
-                            width: double.infinity,
-                            child: OutlinedButton(
-                              onPressed: _exitSession,
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: ExonColors.err,
-                                side: const BorderSide(color: ExonColors.err),
-                              ),
-                              child: Text(widget.strings.quickMenuExit),
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
                     ),
                   ),
@@ -455,12 +907,18 @@ class _InGameOverlayState extends State<InGameOverlay> {
     );
   }
 
-  Widget _qmButton(String label, String trailing, VoidCallback onPressed) {
+  Widget _qmButton(
+    String label,
+    String trailing,
+    VoidCallback onPressed, {
+    bool autofocus = false,
+  }) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: SizedBox(
         width: double.infinity,
         child: OutlinedButton(
+          autofocus: autofocus,
           onPressed: onPressed,
           child: Row(
             children: <Widget>[
@@ -519,7 +977,7 @@ class _MobileVirtualControls extends StatelessWidget {
                 const Spacer(),
                 OutlinedButton(
                   onPressed: onOpenMenu,
-                  child: const Text('MENU'),
+                  child: const Text('MENÜ'),
                 ),
                 const Spacer(),
                 _padBtn('R', 11, width: 72, height: 38),
@@ -535,10 +993,18 @@ class _MobileVirtualControls extends StatelessWidget {
                   child: Stack(
                     alignment: Alignment.center,
                     children: <Widget>[
-                      Align(alignment: Alignment.topCenter, child: _padBtn('UP', 4)),
-                      Align(alignment: Alignment.bottomCenter, child: _padBtn('DN', 5)),
-                      Align(alignment: Alignment.centerLeft, child: _padBtn('LT', 6)),
-                      Align(alignment: Alignment.centerRight, child: _padBtn('RT', 7)),
+                      Align(
+                          alignment: Alignment.topCenter,
+                          child: _padBtn('UP', 4)),
+                      Align(
+                          alignment: Alignment.bottomCenter,
+                          child: _padBtn('DN', 5)),
+                      Align(
+                          alignment: Alignment.centerLeft,
+                          child: _padBtn('LT', 6)),
+                      Align(
+                          alignment: Alignment.centerRight,
+                          child: _padBtn('RT', 7)),
                     ],
                   ),
                 ),
@@ -549,10 +1015,18 @@ class _MobileVirtualControls extends StatelessWidget {
                   child: Stack(
                     alignment: Alignment.center,
                     children: <Widget>[
-                      Align(alignment: Alignment.topCenter, child: _padBtn('Y', 9, circle: true)),
-                      Align(alignment: Alignment.bottomCenter, child: _padBtn('B', 0, circle: true)),
-                      Align(alignment: Alignment.centerLeft, child: _padBtn('X', 1, circle: true)),
-                      Align(alignment: Alignment.centerRight, child: _padBtn('A', 8, circle: true)),
+                      Align(
+                          alignment: Alignment.topCenter,
+                          child: _padBtn('Y', 9, circle: true)),
+                      Align(
+                          alignment: Alignment.bottomCenter,
+                          child: _padBtn('B', 0, circle: true)),
+                      Align(
+                          alignment: Alignment.centerLeft,
+                          child: _padBtn('X', 1, circle: true)),
+                      Align(
+                          alignment: Alignment.centerRight,
+                          child: _padBtn('A', 8, circle: true)),
                     ],
                   ),
                 ),

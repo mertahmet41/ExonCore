@@ -8,6 +8,7 @@ import 'services/app_settings_service.dart';
 import 'services/controller_service.dart';
 import 'services/core_manager.dart';
 import 'services/download_manager.dart';
+import 'services/game_macro_service.dart';
 import 'services/libretro_ffi_service.dart';
 import 'services/media_metadata_service.dart';
 import 'services/onboarding_machine.dart';
@@ -17,7 +18,7 @@ import 'services/store_catalog_service.dart';
 import 'services/update_service.dart';
 import 'ui/app_shell.dart';
 
-const String kAppVersion = '0.1.6';
+const String kAppVersion = '0.1.7';
 const String kGithubOwner = String.fromEnvironment(
   'EXON_GH_OWNER',
   defaultValue: 'mertahmet41',
@@ -35,6 +36,7 @@ Future<void> main() async {
   final AppSettingsService settingsService = AppSettingsService(paths);
   final ProfileService profileService = ProfileService(paths);
   final ControllerService controllerService = ControllerService(paths);
+  final GameMacroService macroService = GameMacroService(paths);
 
   final OnboardingMachine onboardingMachine = OnboardingMachine(
     verifyStoragePermission: paths.verifyWritePermission,
@@ -101,6 +103,7 @@ Future<void> main() async {
       downloadManager: downloadManager,
       coreManager: coreManager,
       ffiService: ffiService,
+      macroService: macroService,
       updateService: updateService,
     ),
   );

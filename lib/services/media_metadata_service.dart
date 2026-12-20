@@ -73,6 +73,103 @@ class MediaMetadataService {
   final http.Client _http;
   final Set<String> _inFlight = <String>{};
   final Set<String> _attempted = <String>{};
+  final Map<String, List<String>> _repoTreeIndex = <String, List<String>>{};
+  final Set<String> _repoIndexFetched = <String>{};
+
+  static String _normMatchKey(String s) {
+    return s
+        .toLowerCase()
+        .replaceAll(RegExp(r'\.[a-z0-9]{2,4}$'), '')
+        .replaceAll(RegExp(r'\s*\([^)]*\)'), '')
+        .replaceAll(RegExp(r'\s*\[[^\]]*\]'), '')
+        .replaceAll('&', 'and')
+        .replaceAll(RegExp(r'[^a-z0-9]+'), '');
+  }
+
+  /// Resmi libretro-thumbnails GitHub reposunun gercek dosya indeksini indirip
+  /// `/media/_index/{repo}.json` altinda onbellekler; boylece `(World 920513)`
+  /// gibi bolge/surum ekleri olan gercek kapak/ekran goruntuleri %100 eslesir.
+  Future<List<String>> _loadRepoIndex(String repo) async {
+    if (_repoTreeIndex.containsKey(repo)) return _repoTreeIndex[repo]!;
+    final Directory idxDir = Directory(p.join(_paths.mediaRoot.path, '_index'));
+    final File idxFile = File(p.join(idxDir.path, '$repo.json'));
+    if (await idxFile.exists()) {
+      try {
+        final List<dynamic> decoded =
+            jsonDecode(await idxFile.readAsString()) as List<dynamic>;
+        final List<String> list = decoded.map((dynamic e) => e.toString()).toList();
+        _repoTreeIndex[repo] = list;
+        return list;
+      } catch (_) {}
+    }
+    if (_repoIndexFetched.contains(repo)) return const <String>[];
+    _repoIndexFetched.add(repo);
+    try {
+      final http.Response res = await _http.get(
+        Uri.parse(
+          'https://api.github.com/repos/libretro-thumbnails/$repo/git/trees/master?recursive=1',
+        ),
+        headers: const <String, String>{
+          'User-Agent': 'ExonCore/0.1.7 (MediaIndex)',
+          'Accept': 'application/vnd.github+json',
+        },
+      ).timeout(const Duration(seconds: 12));
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        final Map<String, dynamic> body =
+            jsonDecode(res.body) as Map<String, dynamic>;
+        final List<dynamic> tree = (body['tree'] as List<dynamic>?) ?? <dynamic>[];
+        final List<String> pngPaths = <String>[];
+        for (final dynamic item in tree) {
+          final String pathStr = (item as Map<String, dynamic>)['path'] as String? ?? '';
+          if ((pathStr.startsWith('Named_Boxarts/') ||
+                  pathStr.startsWith('Named_Snaps/')) &&
+              pathStr.endsWith('.png')) {
+            pngPaths.add(pathStr);
+          }
+        }
+        _repoTreeIndex[repo] = pngPaths;
+        await idxDir.create(recursive: true);
+        await idxFile.writeAsString(jsonEncode(pngPaths), flush: true);
+        return pngPaths;
+      }
+    } catch (_) {}
+    return const <String>[];
+  }
+
+  Future<String?> _findIndexedRawUrl(
+    ExonPlatform platform,
+    String title,
+    String folderPrefix,
+  ) async {
+    final String? repo = _libretroThumbRepos[platform];
+    if (repo == null) return null;
+    final List<String> paths = await _loadRepoIndex(repo);
+    if (paths.isEmpty) return null;
+    final String target = _normMatchKey(title);
+    if (target.length < 2) return null;
+
+    String? bestExact;
+    String? bestContains;
+    for (final String pathStr in paths) {
+      if (!pathStr.startsWith(folderPrefix)) continue;
+      final String fileName = pathStr.substring(folderPrefix.length);
+      final String norm = _normMatchKey(fileName);
+      if (norm == target) {
+        bestExact = pathStr;
+        if (fileName.contains('(World') || fileName.contains('(USA')) {
+          break;
+        }
+      } else if (bestContains == null &&
+          norm.length >= 4 &&
+          (norm.startsWith(target) || target.startsWith(norm))) {
+        bestContains = pathStr;
+      }
+    }
+    final String? chosen = bestExact ?? bestContains;
+    if (chosen == null) return null;
+    final String fileName = chosen.substring(folderPrefix.length);
+    return 'https://raw.githubusercontent.com/libretro-thumbnails/$repo/master/$folderPrefix${Uri.encodeComponent(fileName)}';
+  }
 
   static const Map<ExonPlatform, String> _libretroThumbRepos =
       <ExonPlatform, String>{
@@ -207,9 +304,29 @@ class MediaMetadataService {
     String? localVideo = await videoFile.exists() ? videoFile.path : null;
 
     if (localCover == null) {
+      final String? indexedCover = await _findIndexedRawUrl(
+        game.platform,
+        game.title,
+        'Named_Boxarts/',
+      );
+      if (indexedCover != null) {
+        localCover = await _downloadIfReachable(indexedCover, coverFile);
+      }
+    }
+    if (localCover == null) {
       for (final String url in _candidateBoxartUrls(game)) {
         localCover = await _downloadIfReachable(url, coverFile);
         if (localCover != null) break;
+      }
+    }
+    if (localHero == null) {
+      final String? indexedHero = await _findIndexedRawUrl(
+        game.platform,
+        game.title,
+        'Named_Snaps/',
+      );
+      if (indexedHero != null) {
+        localHero = await _downloadIfReachable(indexedHero, heroFile);
       }
     }
     if (localHero == null) {

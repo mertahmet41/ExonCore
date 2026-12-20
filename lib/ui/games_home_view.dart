@@ -281,6 +281,7 @@ class _GamesHomeViewState extends State<GamesHomeView> {
                                 return _GamePosterCard(
                                   game: g,
                                   selected: sel,
+                                  autofocus: rIdx == 0 && i == 0,
                                   downloadTask: q,
                                   onFocus: () =>
                                       setState(() => _selectedGameId = g.id),
@@ -373,6 +374,7 @@ class _GamePosterCard extends StatefulWidget {
     required this.downloadTask,
     required this.onFocus,
     required this.onTap,
+    this.autofocus = false,
   });
 
   final GameEntry game;
@@ -380,6 +382,7 @@ class _GamePosterCard extends StatefulWidget {
   final DownloadTask? downloadTask;
   final VoidCallback onFocus;
   final VoidCallback onTap;
+  final bool autofocus;
 
   @override
   State<_GamePosterCard> createState() => _GamePosterCardState();
@@ -387,65 +390,72 @@ class _GamePosterCard extends StatefulWidget {
 
 class _GamePosterCardState extends State<_GamePosterCard> {
   bool _hovered = false;
+  bool _focused = false;
 
   @override
   Widget build(BuildContext context) {
-    final bool active = widget.selected || _hovered;
-    return MouseRegion(
-      onEnter: (_) {
-        setState(() => _hovered = true);
-        widget.onFocus();
+    final bool active = widget.selected || _hovered || _focused;
+    return FocusableActionDetector(
+      autofocus: widget.autofocus,
+      onShowHoverHighlight: (bool v) {
+        setState(() => _hovered = v);
+        if (v) widget.onFocus();
       },
-      onExit: (_) => setState(() => _hovered = false),
-      child: Focus(
-        onFocusChange: (bool f) {
-          if (f) widget.onFocus();
-        },
-        child: GestureDetector(
-          onTap: widget.onTap,
-          child: AnimatedScale(
-            scale: widget.selected ? 1.06 : 1.0,
-            duration: const Duration(milliseconds: 180),
-            curve: Curves.easeOutCubic,
-            child: SizedBox(
-              width: 142,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Expanded(
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 160),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(
-                          color: widget.selected
-                              ? ExonColors.accent
-                              : active
-                                  ? ExonColors.line2
-                                  : const Color(0x14FFFFFF),
-                          width: widget.selected ? 2 : 1,
-                        ),
-                        boxShadow: widget.selected
-                            ? const <BoxShadow>[
-                                BoxShadow(
-                                  color: ExonColors.accentRing,
-                                  blurRadius: 0,
-                                  spreadRadius: 4,
-                                ),
-                                BoxShadow(
-                                  color: Color(0xA6000000),
-                                  blurRadius: 24,
-                                  offset: Offset(0, 12),
-                                ),
-                              ]
-                            : const <BoxShadow>[
-                                BoxShadow(
-                                  color: Color(0x73000000),
-                                  blurRadius: 16,
-                                  offset: Offset(0, 8),
-                                ),
-                              ],
+      onShowFocusHighlight: (bool v) {
+        setState(() => _focused = v);
+        if (v) widget.onFocus();
+      },
+      actions: <Type, Action<Intent>>{
+        ActivateIntent: CallbackAction<ActivateIntent>(
+          onInvoke: (_) {
+            widget.onTap();
+            return null;
+          },
+        ),
+      },
+      child: GestureDetector(
+        onTap: widget.onTap,
+        child: AnimatedScale(
+          scale: active ? 1.06 : 1.0,
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOutCubic,
+          child: SizedBox(
+            width: 152,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Expanded(
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 160),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(
+                        color: active
+                            ? ExonColors.accent
+                            : const Color(0x14FFFFFF),
+                        width: active ? 2.5 : 1,
                       ),
+                      boxShadow: active
+                          ? const <BoxShadow>[
+                              BoxShadow(
+                                color: ExonColors.accentRing,
+                                blurRadius: 0,
+                                spreadRadius: 4,
+                              ),
+                              BoxShadow(
+                                color: Color(0xA6000000),
+                                blurRadius: 24,
+                                offset: Offset(0, 12),
+                              ),
+                            ]
+                          : const <BoxShadow>[
+                              BoxShadow(
+                                color: Color(0x73000000),
+                                blurRadius: 16,
+                                offset: Offset(0, 8),
+                              ),
+                            ],
+                    ),
                       child: Stack(
                         fit: StackFit.expand,
                         children: <Widget>[
@@ -497,13 +507,13 @@ class _GamePosterCardState extends State<_GamePosterCard> {
                   const SizedBox(height: 8),
                   Text(
                     widget.game.title,
-                    maxLines: 1,
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight:
-                          widget.selected ? FontWeight.w600 : FontWeight.w400,
-                      color: widget.selected
+                      fontSize: 12,
+                      height: 1.25,
+                      fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                      color: active
                           ? ExonColors.textPrimary
                           : ExonColors.textSecondary,
                     ),
@@ -513,7 +523,6 @@ class _GamePosterCardState extends State<_GamePosterCard> {
             ),
           ),
         ),
-      ),
     );
   }
 }

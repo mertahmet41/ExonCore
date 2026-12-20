@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
 import '../config/build_target.dart';
@@ -16,6 +17,7 @@ import '../services/controller_service.dart';
 import '../services/core_manager.dart';
 import '../services/download_manager.dart';
 import '../services/fbneo_parent_resolver.dart';
+import '../services/game_macro_service.dart';
 import '../services/libretro_ffi_service.dart';
 import '../services/media_metadata_service.dart';
 import '../services/onboarding_machine.dart';
@@ -64,6 +66,7 @@ class ExonAppShell extends StatefulWidget {
     required this.downloadManager,
     required this.coreManager,
     required this.ffiService,
+    required this.macroService,
     required this.updateService,
   });
 
@@ -78,6 +81,7 @@ class ExonAppShell extends StatefulWidget {
   final DownloadManager downloadManager;
   final CoreManager coreManager;
   final LibretroFfiService ffiService;
+  final GameMacroService macroService;
   final UpdateService updateService;
 
   @override
@@ -327,6 +331,19 @@ class _ExonAppShellState extends State<ExonAppShell> {
           title: 'ExonCore',
           debugShowCheckedModeBanner: false,
           theme: ExonTheme.build(scale: widget.targetConfig.scaleMode),
+          shortcuts: <ShortcutActivator, Intent>{
+            ...WidgetsApp.defaultShortcuts,
+            const SingleActivator(LogicalKeyboardKey.select):
+                const ActivateIntent(),
+            const SingleActivator(LogicalKeyboardKey.enter):
+                const ActivateIntent(),
+            const SingleActivator(LogicalKeyboardKey.numpadEnter):
+                const ActivateIntent(),
+            const SingleActivator(LogicalKeyboardKey.gameButtonA):
+                const ActivateIntent(),
+            const SingleActivator(LogicalKeyboardKey.goBack):
+                const DismissIntent(),
+          },
           home: Builder(builder: (BuildContext ctx) => _buildStage(ctx, strings)),
         );
       },
@@ -344,12 +361,17 @@ class _ExonAppShellState extends State<ExonAppShell> {
         return ProfileSelectScreen(
           profileService: widget.profileService,
           strings: strings,
-          onProfileChosen: () {
+          onProfileChosen: () async {
+            final String pid =
+                widget.profileService.activeProfileId ?? 'default_profile';
+            await widget.macroService.loadForProfile(pid);
             final bool doneBefore =
                 widget.settingsService.settings.onboardingCompleted;
-            setState(() {
-              _stage = doneBefore ? _ShellStage.home : _ShellStage.onboarding;
-            });
+            if (mounted) {
+              setState(() {
+                _stage = doneBefore ? _ShellStage.home : _ShellStage.onboarding;
+              });
+            }
           },
         );
       case _ShellStage.onboarding:
@@ -373,9 +395,11 @@ class _ExonAppShellState extends State<ExonAppShell> {
       case _ShellStage.inGame:
         return InGameOverlay(
           game: _runningGame!,
+          profileId: widget.profileService.activeProfileId ?? 'default_profile',
           targetConfig: widget.targetConfig,
           ffiService: widget.ffiService,
           controllerService: widget.controllerService,
+          macroService: widget.macroService,
           settingsService: widget.settingsService,
           strings: strings,
           saveStatePath: _runningSavePath,
