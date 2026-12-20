@@ -38,13 +38,19 @@ void main() {
   testWidgets(
       'Android TV D-Pad: Oyuncu 1 autofocuses and activates with DPAD_CENTER (Select)',
       (WidgetTester tester) async {
-    final Directory tmp = await Directory.systemTemp.createTemp('exon_tv_dpad_');
-    addTearDown(() async {
-      if (await tmp.exists()) await tmp.delete(recursive: true);
+    late Directory tmp;
+    late ProfileService profiles;
+    await tester.runAsync(() async {
+      tmp = await Directory.systemTemp.createTemp('exon_tv_dpad_');
+      final StoragePaths paths = await StoragePaths.initialize(customRoot: tmp);
+      profiles = ProfileService(paths);
+      await profiles.load();
     });
-    final StoragePaths paths = await StoragePaths.initialize(customRoot: tmp);
-    final ProfileService profiles = ProfileService(paths);
-    await profiles.load();
+    addTearDown(() async {
+      await tester.runAsync(() async {
+        if (await tmp.exists()) await tmp.delete(recursive: true);
+      });
+    });
 
     bool chosen = false;
     await tester.pumpWidget(
@@ -68,7 +74,10 @@ void main() {
     await tester.pumpAndSettle();
 
     // Hic fare tiklamasi olmadan yalnizca TV kumandasi OK (DPAD_CENTER / select) tusu ile secim
-    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.runAsync(() async {
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    });
     await tester.pumpAndSettle();
 
     expect(chosen, isTrue);
