@@ -42,7 +42,7 @@ void main() {
     addTearDown(() async {
       if (await tmp.exists()) await tmp.delete(recursive: true);
     });
-    final StoragePaths paths = await StoragePaths.initialize(overrideRoot: tmp);
+    final StoragePaths paths = await StoragePaths.initialize(customRoot: tmp);
     final ProfileService profiles = ProfileService(paths);
     await profiles.load();
 
@@ -83,7 +83,7 @@ void main() {
     addTearDown(() async {
       if (await tmp.exists()) await tmp.delete(recursive: true);
     });
-    final StoragePaths paths = await StoragePaths.initialize(overrideRoot: tmp);
+    final StoragePaths paths = await StoragePaths.initialize(customRoot: tmp);
     final GameMacroService svc = GameMacroService(paths);
 
     const GameEntry sf2 = GameEntry(
