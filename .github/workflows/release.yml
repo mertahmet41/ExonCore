@@ -36,30 +36,15 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
-            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/app/upload-keystore.jks
-            cat <<EOF > android/key.properties
+          : "${ANDROID_KEYSTORE_BASE64:?Android signing key is required}"
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/app/upload-keystore.jks
+          keytool -list -keystore android/app/upload-keystore.jks -storepass:env ANDROID_KEYSTORE_PASSWORD -alias "$ANDROID_KEY_ALIAS" >/dev/null
+          cat <<EOF > android/key.properties
           storePassword=$ANDROID_KEYSTORE_PASSWORD
           keyPassword=$ANDROID_KEY_PASSWORD
           keyAlias=$ANDROID_KEY_ALIAS
           storeFile=upload-keystore.jks
           EOF
-          else
-            echo "Not: ANDROID_KEYSTORE_BASE64 secret tanimli degil; bu surum icin RSA-2048 release keystore otomatik uretiliyor."
-            keytool -genkeypair -v \
-              -keystore android/app/upload-keystore.jks \
-              -keyalg RSA -keysize 2048 -validity 10000 \
-              -alias exoncore-release \
-              -storepass exoncore-ci-pass \
-              -keypass exoncore-ci-pass \
-              -dname "CN=ExonCore, OU=Release, O=ExonCore, L=Istanbul, S=TR, C=TR"
-            cat <<EOF > android/key.properties
-          storePassword=exoncore-ci-pass
-          keyPassword=exoncore-ci-pass
-          keyAlias=exoncore-release
-          storeFile=upload-keystore.jks
-          EOF
-          fi
       - name: Build mobile flavor APK (signed)
         run: |
           flutter build apk --release --target-platform android-arm64 --flavor mobile \
@@ -76,6 +61,14 @@ jobs:
             --dart-define=EXON_GH_REPO=${{ github.event.repository.name }}
           unzip -l build/app/outputs/flutter-apk/app-tv-release.apk lib/arm64-v8a/libexon_bridge.so
           cp build/app/outputs/flutter-apk/app-tv-release.apk exoncore-tv.apk
+      - name: Verify APK signatures and application IDs
+        run: |
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          for flavor in mobile tv; do
+            apk="exoncore-$flavor.apk"
+            "$tools/apksigner" verify --print-certs "$apk"
+            "$tools/aapt" dump badging "$apk" | grep -F "package: name='dev.exoncore.app.$flavor'"
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: android-apks
@@ -142,6 +135,20 @@ jobs:
           if (-not (Test-Path "dist\exoncore-windows-setup.exe")) {
             throw "exoncore-windows-setup.exe uretilemedi."
           }
+      - name: Verify standalone Windows application
+        shell: pwsh
+        run: |
+          $dir = "build/windows/x64/runner/Release"
+          foreach ($file in "exoncore.exe","exon_bridge.dll","flutter_windows.dll","data/app.so") {
+            if (!(Test-Path "$dir/$file")) { throw "Missing $file" }
+          }
+          $app = Start-Process "$dir/exoncore.exe" -PassThru
+          try {
+            Start-Sleep -Seconds 10
+            if ($app.HasExited -or !$app.Responding) { throw "ExonCore failed to start" }
+          } finally {
+            if (!$app.HasExited) { $app.Kill() }
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: windows-installer
@@ -166,6 +173,7 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          draft: true
           tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v0.1.8' }}
           name: ExonCore ${{ github.ref_type == 'tag' && github.ref_name || 'v0.1.8' }}
           body_path: docs/RELEASE_NOTES_v0.1.8.md

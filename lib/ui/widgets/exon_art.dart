@@ -414,7 +414,7 @@ class ExonHeroBackdrop extends StatelessWidget {
               gradient: LinearGradient(
                 begin: Alignment.centerLeft,
                 end: Alignment.centerRight,
-                stops: <double>[0.0, 0.34, 0.72, 1.0],
+                stops: <double>[0.0, 0.32, 0.68, 1.0],
                 colors: <Color>[
                   Color(0xF70D0F12),
                   Color(0xD10D0F12),
@@ -429,7 +429,7 @@ class ExonHeroBackdrop extends StatelessWidget {
               gradient: LinearGradient(
                 begin: Alignment.bottomCenter,
                 end: Alignment.topCenter,
-                stops: <double>[0.0, 0.34, 0.68],
+                stops: <double>[0.0, 0.34, 0.64],
                 colors: <Color>[
                   Color(0xFF0D0F12),
                   Color(0xE60D0F12),

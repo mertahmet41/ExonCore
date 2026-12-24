@@ -314,6 +314,7 @@ class _InGameOverlayState extends State<InGameOverlay> {
       if (widget.launchError != null) {
         _exitSession();
       } else {
+        widget.ffiService.clearInputs();
         setState(() => _quickMenuOpen = !_quickMenuOpen);
         if (_quickMenuOpen) _refreshSlots();
       }
@@ -335,7 +336,21 @@ class _InGameOverlayState extends State<InGameOverlay> {
       }
     }
 
-    final int? btnId = widget.controllerService.resolveLibretroButton(0, lbl);
+    final gamepad = <LogicalKeyboardKey, int>{
+      LogicalKeyboardKey.gameButtonA: 0,
+      LogicalKeyboardKey.gameButtonB: 8,
+      LogicalKeyboardKey.gameButtonX: 1,
+      LogicalKeyboardKey.gameButtonY: 9,
+      LogicalKeyboardKey.gameButtonLeft1: 10,
+      LogicalKeyboardKey.gameButtonRight1: 11,
+      LogicalKeyboardKey.gameButtonLeft2: 12,
+      LogicalKeyboardKey.gameButtonRight2: 13,
+      LogicalKeyboardKey.gameButtonSelect: 2,
+      LogicalKeyboardKey.gameButtonStart: 3,
+      LogicalKeyboardKey.select: 0,
+    };
+    final int? btnId =
+        widget.controllerService.resolveLibretroButton(0, lbl) ?? gamepad[key];
     if (btnId != null) {
       final bool pressed = event is KeyDownEvent || event is KeyRepeatEvent;
       widget.ffiService.setButton(
@@ -564,6 +579,7 @@ class _InGameOverlayState extends State<InGameOverlay> {
                         );
                       },
                       onOpenMenu: () {
+                        widget.ffiService.clearInputs();
                         setState(() => _quickMenuOpen = true);
                         _refreshSlots();
                       },
@@ -577,6 +593,7 @@ class _InGameOverlayState extends State<InGameOverlay> {
                   right: 20,
                   child: OutlinedButton(
                     onPressed: () {
+                      widget.ffiService.clearInputs();
                       setState(() => _quickMenuOpen = true);
                       _refreshSlots();
                     },
@@ -587,24 +604,28 @@ class _InGameOverlayState extends State<InGameOverlay> {
                 ),
               if (_toast != null)
                 Positioned(
-                  top: 20,
-                  left: 24,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 8,
-                    ),
-                    decoration: BoxDecoration(
-                      color: ExonColors.surface,
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(color: ExonColors.accent),
-                    ),
-                    child: Text(
-                      _toast!,
-                      style: const TextStyle(color: ExonColors.textPrimary),
-                    ),
-                  ),
-                ),
+                    top: 20,
+                    right: 24,
+                    child: ExonEntrance(
+                      key: ValueKey(_toast),
+                      duration: const Duration(milliseconds: 300),
+                      from: const Offset(20, 0),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: ExonColors.surface,
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(color: ExonColors.accent),
+                        ),
+                        child: Text(
+                          _toast!,
+                          style: const TextStyle(color: ExonColors.textPrimary),
+                        ),
+                      ),
+                    )),
               if (_quickMenuOpen)
                 Positioned.fill(
                     child: Container(

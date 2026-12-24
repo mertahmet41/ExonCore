@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
@@ -49,7 +50,7 @@ enum _ShellStage {
 class _TabDef {
   const _TabDef(this.label, this.icon);
   final String label;
-  final IconData icon;
+  final String icon;
 }
 
 class ExonAppShell extends StatefulWidget {
@@ -110,12 +111,12 @@ class _ExonAppShellState extends State<ExonAppShell> {
   }
 
   List<_TabDef> _tabsFor(AppStrings s) => <_TabDef>[
-        _TabDef(s.tabGames, Icons.home_outlined),
-        _TabDef(s.tabStore, Icons.shopping_bag_outlined),
-        _TabDef(s.tabLibrary, Icons.video_library_outlined),
-        _TabDef(s.tabPlatforms, Icons.memory),
-        _TabDef(s.tabControllers, Icons.sports_esports_outlined),
-        _TabDef(s.tabSettings, Icons.settings_outlined),
+        _TabDef(s.tabGames, 'house'),
+        _TabDef(s.tabStore, 'shopping-bag'),
+        _TabDef(s.tabLibrary, 'library'),
+        _TabDef(s.tabPlatforms, 'cpu'),
+        _TabDef(s.tabControllers, 'gamepad-2'),
+        _TabDef(s.tabSettings, 'settings'),
       ];
 
   @override
@@ -796,11 +797,12 @@ class _ExonAppShellState extends State<ExonAppShell> {
         ),
         child: Row(
           children: <Widget>[
-            Icon(
-              t.icon,
-              size: 16,
-              color: active ? ExonColors.textPrimary : ExonColors.textSecondary,
-            ),
+            SvgPicture.asset('assets/icons/${t.icon}.svg',
+                width: 16,
+                height: 16,
+                colorFilter: ColorFilter.mode(
+                    active ? ExonColors.textPrimary : ExonColors.textSecondary,
+                    BlendMode.srcIn)),
             const SizedBox(width: 7),
             Text(
               t.label,

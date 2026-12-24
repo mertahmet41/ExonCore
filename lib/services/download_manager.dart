@@ -529,6 +529,13 @@ class DownloadManager extends ChangeNotifier {
     try {
       final Archive archive = ZipDecoder().decodeBuffer(inputStream);
 
+      if (archive.files.any((entry) =>
+          entry.isFile &&
+          const {'.exe', '.msi', '.apk', '.bat', '.cmd'}
+              .contains(p.extension(entry.name).toLowerCase()))) {
+        throw const FormatException(
+            'Arşiv, desteklenmeyen bir kurulum programı içeriyor.');
+      }
       ArchiveFile? consoleRomEntry;
       ExonPlatform? detectedConsolePlatform;
       for (final ArchiveFile entry in archive) {
@@ -536,6 +543,11 @@ class DownloadManager extends ChangeNotifier {
         final String name = p.basename(entry.name);
         final PlatformSpec? spec = PlatformCatalog.detectFromFilename(name);
         if (spec != null && spec.platform != ExonPlatform.arcade) {
+          if (spec.platform == ExonPlatform.psp &&
+              initialPlatform != ExonPlatform.psp) {
+            throw const FormatException(
+                'Bu disk görüntüsü için PSP kaynağı seçilmelidir.');
+          }
           consoleRomEntry = entry;
           detectedConsolePlatform = spec.platform;
           break;

@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:archive/archive_io.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
@@ -442,6 +443,20 @@ class StoreCatalogService extends ChangeNotifier {
                 name.toLowerCase().endsWith('.bin'))) {
           continue;
         }
+        if (name.toLowerCase().endsWith('.zip')) {
+          final reason = await _archiveIssue(ent, spec.platform);
+          if (reason != null) {
+            _games.removeWhere((game) =>
+                game.localRomPath == ent.path && !game.isDownloadable);
+            for (int i = 0; i < _games.length; i++) {
+              if (_games[i].localRomPath == ent.path) {
+                _games[i] = _games[i].copyWith(isInstalled: false);
+              }
+            }
+            _log('$name — $reason', 'err');
+            continue;
+          }
+        }
         final String title = cleanRomTitle(name);
         if (title.isEmpty) continue;
         final int idx = _games.indexWhere(
@@ -479,6 +494,35 @@ class StoreCatalogService extends ChangeNotifier {
           );
         }
       }
+    }
+  }
+
+  Future<String?> _archiveIssue(File file, ExonPlatform platform) async {
+    if (platform != ExonPlatform.arcade) {
+      return 'Konsol arşivini açıp oyun dosyasını uygun klasöre taşıyın.';
+    }
+    try {
+      final input = InputFileStream(file.path);
+      try {
+        final files =
+            ZipDecoder().decodeBuffer(input).files.where((f) => f.isFile);
+        if (files.isEmpty) return 'Arşiv boş.';
+        if (files.any((f) => const {
+              '.exe',
+              '.msi',
+              '.apk',
+              '.bat',
+              '.cmd',
+              '.iso'
+            }.contains(p.extension(f.name).toLowerCase()))) {
+          return 'Arşiv bir arcade ROM seti içermiyor.';
+        }
+        return null;
+      } finally {
+        await input.close();
+      }
+    } catch (error) {
+      return 'ZIP okunamadı: $error';
     }
   }
 

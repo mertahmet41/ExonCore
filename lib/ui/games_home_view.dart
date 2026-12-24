@@ -83,10 +83,18 @@ class _GamesHomeViewState extends State<GamesHomeView> {
           children: <Widget>[
             // Tam ekran yumusak gecisli dinamik Hero arka plani
             AnimatedSwitcher(
-              duration: const Duration(milliseconds: 500),
-              child: ExonHeroBackdrop(
+              duration: const Duration(milliseconds: 800),
+              switchInCurve: const Cubic(.2, .7, .2, 1),
+              switchOutCurve: const Cubic(.2, .7, .2, 1),
+              child: TweenAnimationBuilder<double>(
                 key: ValueKey<String>(heroGame.id),
-                game: heroGame,
+                duration: MediaQuery.disableAnimationsOf(context)
+                    ? Duration.zero
+                    : const Duration(seconds: 6),
+                tween: Tween(begin: 1.04, end: 1),
+                builder: (_, scale, child) =>
+                    Transform.scale(scale: scale, child: child),
+                child: ExonHeroBackdrop(game: heroGame),
               ),
             ),
             CustomScrollView(
@@ -253,7 +261,8 @@ class _GamesHomeViewState extends State<GamesHomeView> {
                         children: <Widget>[
                           Padding(
                             padding: EdgeInsets.fromLTRB(inset, 6, inset, 0),
-                            child: Wrap(crossAxisAlignment: WrapCrossAlignment.center,
+                            child: Wrap(
+                              crossAxisAlignment: WrapCrossAlignment.center,
                               children: <Widget>[
                                 Text(
                                   row.title,
@@ -427,9 +436,9 @@ class _GamePosterCardState extends State<_GamePosterCard> {
       child: GestureDetector(
         onTap: widget.onTap,
         child: AnimatedScale(
-          scale: active ? 1.06 : 1.0,
+          scale: active ? 1.08 : 1.0,
           duration: const Duration(milliseconds: 180),
-          curve: Curves.easeOutCubic,
+          curve: const Cubic(.2, .7, .2, 1),
           child: SizedBox(
             width: 156,
             child: Column(
@@ -451,12 +460,12 @@ class _GamePosterCardState extends State<_GamePosterCard> {
                               BoxShadow(
                                 color: ExonColors.accentRing,
                                 blurRadius: 0,
-                                spreadRadius: 4,
+                                spreadRadius: 5,
                               ),
                               BoxShadow(
                                 color: Color(0xA6000000),
-                                blurRadius: 24,
-                                offset: Offset(0, 12),
+                                blurRadius: 44,
+                                offset: Offset(0, 22),
                               ),
                             ]
                           : const <BoxShadow>[

@@ -26,4 +26,5 @@ dev_dependencies:
 flutter:
   assets:
     - assets/controllers/
+    - assets/icons/
   uses-material-design: true

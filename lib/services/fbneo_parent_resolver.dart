@@ -27,6 +27,7 @@ abstract final class FbneoParentResolver {
     'wof': <String>['wof.zip'],
     'knights': <String>['knights.zip'],
     'ffight': <String>['ffight.zip'],
+    'sf2ce': <String>['sf2ce.zip'],
     'sf2': <String>['sf2.zip'],
     'mslug': <String>['neogeo.zip'],
     'kof': <String>['neogeo.zip'],
@@ -77,6 +78,7 @@ abstract final class FbneoParentResolver {
             missing.add(req);
           }
         }
+        break; // Prefer the most specific matching family (sf2ce before sf2).
       }
     }
 
