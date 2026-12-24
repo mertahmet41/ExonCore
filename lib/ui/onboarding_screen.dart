@@ -57,18 +57,21 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             child: Column(
               children: <Widget>[
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 20),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 32, vertical: 20),
                   child: Row(
                     children: <Widget>[
-                      Text(
-                        'EXONCORE KURULUM • ${widget.targetConfig.displayLabel.toUpperCase()}',
-                        style: const TextStyle(
-                          letterSpacing: 2.2,
-                          fontWeight: FontWeight.w800,
-                          color: ExonColors.textPrimary,
-                        ),
-                      ),
-                      const SizedBox(width: 24),
+                      Flexible(
+                          flex: 4,
+                          child: Text(
+                            'EXONCORE KURULUM • ${widget.targetConfig.displayLabel.toUpperCase()}',
+                            style: const TextStyle(
+                              letterSpacing: 2.2,
+                              fontWeight: FontWeight.w800,
+                              color: ExonColors.textPrimary,
+                            ),
+                          )),
+                      const SizedBox(width: 12),
                       Expanded(
                         child: LinearProgressIndicator(
                           value: (st.stepIndex + 1) / st.totalSteps,
@@ -94,14 +97,19 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                       constraints: const BoxConstraints(maxWidth: 760),
                       child: Padding(
                         padding: const EdgeInsets.all(32),
-                        child: _buildStepBody(st),
+                        child: SingleChildScrollView(
+                            child: ExonEntrance(
+                                key: ValueKey(st.step),
+                                duration: const Duration(milliseconds: 350),
+                                child: _buildStepBody(st))),
                       ),
                     ),
                   ),
                 ),
                 const Divider(height: 1),
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 18),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 32, vertical: 18),
                   child: Row(
                     children: <Widget>[
                       if (st.canGoBack)
@@ -122,7 +130,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                           ),
                         ),
                       ElevatedButton(
-                        onPressed: st.isBusy ? null : () => widget.machine.next(),
+                        onPressed:
+                            st.isBusy ? null : () => widget.machine.next(),
                         child: Text(
                           st.step == OnboardingStep.catalogSource
                               ? 'Kurulumu Tamamla'

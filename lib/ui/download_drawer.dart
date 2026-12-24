@@ -21,7 +21,7 @@ class DownloadDrawerSheet extends StatelessWidget {
       builder: (BuildContext context, Widget? _) {
         final List<DownloadTask> tasks = downloadManager.queue;
         return Container(
-          height: 360,
+          height: (MediaQuery.sizeOf(context).height * .62).clamp(0.0, 576.0),
           padding: const EdgeInsets.fromLTRB(28, 20, 28, 24),
           decoration: const BoxDecoration(
             color: ExonColors.bg1,
@@ -95,7 +95,8 @@ class DownloadDrawerSheet extends StatelessWidget {
                                       ),
                                     ),
                                     const SizedBox(width: 12),
-                                    if (t.status == DownloadStatus.downloading ||
+                                    if (t.status ==
+                                            DownloadStatus.downloading ||
                                         t.status == DownloadStatus.queued)
                                       IconButton(
                                         tooltip: 'Duraklat',
@@ -103,7 +104,8 @@ class DownloadDrawerSheet extends StatelessWidget {
                                         onPressed: () =>
                                             downloadManager.pause(t.id),
                                       )
-                                    else if (t.status == DownloadStatus.paused ||
+                                    else if (t.status ==
+                                            DownloadStatus.paused ||
                                         t.status ==
                                             DownloadStatus.waitingNetwork ||
                                         t.status == DownloadStatus.failed)

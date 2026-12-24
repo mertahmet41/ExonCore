@@ -51,16 +51,18 @@ class DownloadManager extends ChangeNotifier {
       throw StateError('Bu oyun icin indirme baglantisi tanimli degil.');
     }
     final DownloadTask? existing = taskById(game.id);
-    if (existing != null && existing.status != DownloadStatus.failed) {
+    if (existing != null &&
+        existing.status != DownloadStatus.failed &&
+        (existing.status != DownloadStatus.completed ||
+            File(existing.targetPath).existsSync())) {
       return existing;
     }
     _queue.removeWhere((DownloadTask t) => t.id == game.id);
 
     final Directory romDir = _paths.romsDirFor(game.platform);
-    await romDir.create(recursive: true);
-    final String safeName = game.fileName.isNotEmpty
-        ? p.basename(game.fileName)
-        : '${game.id}.rom';
+
+    final String safeName =
+        game.fileName.isNotEmpty ? p.basename(game.fileName) : '${game.id}.rom';
     final String target = p.join(romDir.path, safeName);
 
     final DownloadTask task = DownloadTask(
@@ -88,14 +90,16 @@ class DownloadManager extends ChangeNotifier {
   }) async {
     final String id = 'core_${platform.name}';
     final DownloadTask? existing = taskById(id);
-    if (existing != null && existing.status != DownloadStatus.failed) {
+    if (existing != null &&
+        existing.status != DownloadStatus.failed &&
+        (existing.status != DownloadStatus.completed ||
+            File(existing.targetPath).existsSync())) {
       return existing;
     }
     _queue.removeWhere((DownloadTask t) => t.id == id);
 
     final PlatformSpec spec = PlatformCatalog.byPlatform(platform);
     final File targetFile = _paths.coreLibraryFile(platform);
-    await targetFile.parent.create(recursive: true);
 
     final DownloadTask task = DownloadTask(
       id: id,
@@ -119,7 +123,9 @@ class DownloadManager extends ChangeNotifier {
     if (existing != null && existing.status == DownloadStatus.completed) {
       return Future<String?>.value(existing.targetPath);
     }
-    if (existing != null && existing.status == DownloadStatus.failed) {
+    if (existing == null ||
+        existing.status == DownloadStatus.failed ||
+        existing.status == DownloadStatus.waitingNetwork) {
       return Future<String?>.value(null);
     }
     final Completer<String?> c = Completer<String?>();
@@ -136,12 +142,17 @@ class DownloadManager extends ChangeNotifier {
   }
 
   Future<void> pause(String id) async {
-    final _ActiveTransfer? tr = _active.remove(id);
+    final status = taskById(id)?.status;
+    if (status != DownloadStatus.downloading &&
+        status != DownloadStatus.queued) {
+      return;
+    }
+    final tr = _active[id];
     if (tr != null) {
       tr.cancelled = true;
       await tr.subscription?.cancel();
-      await tr.sink?.flush();
-      await tr.sink?.close();
+      if (!tr.done.isCompleted) tr.done.complete();
+      await tr.closed.future;
     }
     _updateTask(
       id,
@@ -165,6 +176,11 @@ class DownloadManager extends ChangeNotifier {
   }
 
   Future<void> cancel(String id) async {
+    final status = taskById(id)?.status;
+    if (status == DownloadStatus.verifying ||
+        status == DownloadStatus.extracting) {
+      return;
+    }
     await pause(id);
     final File part = _partFile(id);
     if (await part.exists()) {
@@ -202,6 +218,7 @@ class DownloadManager extends ChangeNotifier {
       final File part = _partFile(initial.id);
       int existingBytes = await part.exists() ? await part.length() : 0;
 
+      if (transfer.cancelled) return;
       final http.Request req = http.Request('GET', Uri.parse(initial.url));
       req.headers[HttpHeaders.userAgentHeader] =
           'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ExonCore/0.1.2';
@@ -221,11 +238,42 @@ class DownloadManager extends ChangeNotifier {
       final http.StreamedResponse resp =
           await _http.send(req).timeout(const Duration(seconds: 30));
 
+      if (transfer.cancelled) {
+        await resp.stream.listen((_) {}).cancel();
+        return;
+      }
+      if (resp.statusCode == HttpStatus.requestedRangeNotSatisfiable &&
+          existingBytes > 0) {
+        await resp.stream.listen((_) {}).cancel();
+        await part.delete();
+        _updateTask(initial.id,
+            (t) => t.copyWith(status: DownloadStatus.queued, receivedBytes: 0));
+        return;
+      }
       if (resp.statusCode != 200 && resp.statusCode != 206) {
+        await resp.stream.listen((_) {}).cancel();
         throw HttpException('Sunucu hatasi: HTTP ${resp.statusCode}');
       }
 
+      if (resp.headers['content-type']?.toLowerCase().startsWith('text/html') ??
+          false) {
+        await resp.stream.listen((_) {}).cancel();
+        throw const FormatException(
+            'İndirme bağlantısı oyun yerine bir web sayfası döndürdü.');
+      }
       final bool isResume = resp.statusCode == 206 && existingBytes > 0;
+      if (resp.statusCode == 206) {
+        final range = RegExp(r'^bytes (\d+)-(\d+)/(\d+)$')
+            .firstMatch(resp.headers['content-range'] ?? '');
+        if (range == null ||
+            int.parse(range[1]!) != existingBytes ||
+            int.parse(range[2]!) + 1 != int.parse(range[3]!)) {
+          await resp.stream.listen((_) {}).cancel();
+          if (await part.exists()) await part.delete();
+          throw const FormatException(
+              'Sunucu eksik veya hatalı bir dosya aralığı döndürdü.');
+        }
+      }
       if (!isResume) existingBytes = 0;
 
       final int contentLen = resp.contentLength ?? 0;
@@ -241,8 +289,9 @@ class DownloadManager extends ChangeNotifier {
       int windowBytes = 0;
       DateTime lastSample = DateTime.now();
 
-      final Completer<void> done = Completer<void>();
-      transfer.subscription = resp.stream.listen(
+      final done = transfer.done;
+      transfer.subscription =
+          resp.stream.timeout(const Duration(seconds: 45)).listen(
         (List<int> chunk) {
           if (transfer.cancelled) return;
           sink.add(chunk);
@@ -277,9 +326,15 @@ class DownloadManager extends ChangeNotifier {
       await done.future;
       if (transfer.cancelled) return;
 
+      if (received == 0 ||
+          (resp.contentLength != null &&
+              received - existingBytes != resp.contentLength)) {
+        throw const HttpException('İndirme eksik kaldı.');
+      }
       await sink.flush();
       await sink.close();
       transfer.sink = null;
+      if (transfer.cancelled) return;
 
       _updateTask(
         initial.id,
@@ -290,7 +345,8 @@ class DownloadManager extends ChangeNotifier {
         ),
       );
 
-      if (initial.expectedSha256 != null && initial.expectedSha256!.isNotEmpty) {
+      if (initial.expectedSha256 != null &&
+          initial.expectedSha256!.isNotEmpty) {
         final Digest digest = await sha256.bind(part.openRead()).first;
         if (digest.toString().toLowerCase() !=
             initial.expectedSha256!.toLowerCase()) {
@@ -311,9 +367,7 @@ class DownloadManager extends ChangeNotifier {
         );
         resolvedPath = await _extractAndResolve(
           zipFile: part,
-          destDir: target.parent,
           expectedTarget: target,
-          type: initial.type,
         );
         await part.delete();
       } else if (initial.type == DownloadItemType.rom &&
@@ -338,6 +392,7 @@ class DownloadManager extends ChangeNotifier {
         initial.id,
         (DownloadTask t) => t.copyWith(
           status: DownloadStatus.completed,
+          targetPath: resolvedPath,
           totalBytes: totalBytes > 0 ? totalBytes : received,
           receivedBytes: totalBytes > 0 ? totalBytes : received,
           bytesPerSecond: 0,
@@ -350,17 +405,23 @@ class DownloadManager extends ChangeNotifier {
       }
       _completeWaiters(initial.id, resolvedPath);
     } on SocketException {
+      if (transfer.cancelled) return;
       _updateTask(
         initial.id,
         (DownloadTask t) => t.copyWith(
           status: DownloadStatus.waitingNetwork,
           bytesPerSecond: 0,
           errorMessage:
-              'Ag baglantisi kesildi. Baglanti geldiginde kaldigi yerden devam edecek.',
+              'Ağ bağlantısı kesildi. Bağlantı geri geldiğinde Devam Et düğmesine basın.',
         ),
       );
       _completeWaiters(initial.id, null);
     } catch (e) {
+      final task = taskById(initial.id);
+      if (task?.status == DownloadStatus.extracting) {
+        final part = _partFile(initial.id);
+        if (await part.exists()) await part.delete();
+      }
       if (!transfer.cancelled) {
         _updateTask(
           initial.id,
@@ -373,40 +434,88 @@ class DownloadManager extends ChangeNotifier {
         _completeWaiters(initial.id, null);
       }
     } finally {
-      _active.remove(initial.id);
-      _pump();
+      try {
+        await transfer.subscription?.cancel();
+        await transfer.sink?.close();
+      } finally {
+        _active.remove(initial.id);
+        transfer.closed.complete();
+      }
+      if (!transfer.cancelled) _pump();
     }
   }
 
   Future<String> _extractAndResolve({
     required File zipFile,
-    required Directory destDir,
     required File expectedTarget,
-    required DownloadItemType type,
   }) async {
-    final InputFileStream inputStream = InputFileStream(zipFile.path);
-    final Archive archive = ZipDecoder().decodeBuffer(inputStream);
-    String? firstExtracted;
-
-    for (final ArchiveFile file in archive) {
-      if (!file.isFile) continue;
-      final String baseName = p.basename(file.name);
-      if (baseName.isEmpty) continue;
-
-      final String outPath = (type == DownloadItemType.core &&
-              (baseName.endsWith('.dll') || baseName.endsWith('.so')))
-          ? expectedTarget.path
-          : p.join(destDir.path, baseName);
-
-      final File outFile = File(outPath);
-      await outFile.parent.create(recursive: true);
-      final OutputFileStream outStream = OutputFileStream(outPath);
-      file.writeContent(outStream);
-      await outStream.close();
-      firstExtracted ??= outPath;
+    final input = InputFileStream(zipFile.path);
+    try {
+      final archive = ZipDecoder().decodeBuffer(input);
+      final extension = p.extension(expectedTarget.path).toLowerCase();
+      final libraries = archive.files.where(
+          (f) => f.isFile && p.extension(f.name).toLowerCase() == extension);
+      if (libraries.length != 1 || libraries.single.size == 0) {
+        throw const FormatException(
+            'Çekirdek arşivinde uygun kitaplık bulunamadı.');
+      }
+      final staging = File('${expectedTarget.path}.installing');
+      try {
+        final output = OutputFileStream(staging.path);
+        try {
+          libraries.single.writeContent(output);
+        } finally {
+          await output.close();
+        }
+        await staging.rename(expectedTarget.path);
+      } finally {
+        if (await staging.exists()) await staging.delete();
+      }
+      return expectedTarget.path;
+    } finally {
+      await input.close();
     }
-    await inputStream.close();
-    return firstExtracted ?? expectedTarget.path;
+  }
+
+  Future<void> _extractDiscTracks(
+      Archive archive, ArchiveFile cue, Directory directory) async {
+    final text = String.fromCharCodes(cue.content as List<int>);
+    final files = RegExp(r'^\s*FILE\s+(?:"([^"]+)"|(\S+))',
+            caseSensitive: false, multiLine: true)
+        .allMatches(text)
+        .map((match) => match[1] ?? match[2]!)
+        .toSet();
+    final tracks = <String, ArchiveFile>{};
+    for (final name in files) {
+      if (p.windows.basename(name) != name ||
+          !name.toLowerCase().endsWith('.bin')) {
+        throw FormatException('Desteklenmeyen disk parçası: $name');
+      }
+      final path = p.posix.join(p.posix.dirname(cue.name), name);
+      final matches = archive.files.where((entry) =>
+          entry.isFile &&
+          p.posix.normalize(entry.name).toLowerCase() ==
+              p.posix.normalize(path).toLowerCase());
+      if (matches.length != 1) {
+        throw FormatException('Disk parçası eksik: $name');
+      }
+      tracks[name] = matches.single;
+    }
+    for (final track in tracks.entries) {
+      final dest = File(p.join(directory.path, track.key));
+      final temp = File('${dest.path}.installing');
+      try {
+        final output = OutputFileStream(temp.path);
+        try {
+          track.value.writeContent(output);
+        } finally {
+          await output.close();
+        }
+        await temp.rename(dest.path);
+      } finally {
+        if (await temp.exists()) await temp.delete();
+      }
+    }
   }
 
   Future<_ZipInspectionResult> _inspectAndPlaceRomZip(
@@ -414,8 +523,10 @@ class DownloadManager extends ChangeNotifier {
     File initialTarget,
     ExonPlatform initialPlatform,
   ) async {
+    String? extracted;
+    ExonPlatform? platform;
+    final inputStream = InputFileStream(partFile.path);
     try {
-      final InputFileStream inputStream = InputFileStream(partFile.path);
       final Archive archive = ZipDecoder().decodeBuffer(inputStream);
 
       ArchiveFile? consoleRomEntry;
@@ -436,25 +547,42 @@ class DownloadManager extends ChangeNotifier {
         await realDir.create(recursive: true);
         final String outPath =
             p.join(realDir.path, p.basename(consoleRomEntry.name));
-        final OutputFileStream outStream = OutputFileStream(outPath);
-        consoleRomEntry.writeContent(outStream);
-        await outStream.close();
-        await inputStream.close();
-        await partFile.delete();
-        return _ZipInspectionResult(
-          resolvedPath: outPath,
-          resolvedPlatform: detectedConsolePlatform,
-        );
+        if (p.extension(outPath).toLowerCase() == '.cue') {
+          await _extractDiscTracks(archive, consoleRomEntry, realDir);
+        }
+        final staging = File('$outPath.installing');
+        try {
+          final output = OutputFileStream(staging.path);
+          try {
+            consoleRomEntry.writeContent(output);
+          } finally {
+            await output.close();
+          }
+          await staging.rename(outPath);
+        } finally {
+          if (await staging.exists()) await staging.delete();
+        }
+        extracted = outPath;
+        platform = detectedConsolePlatform;
+      } else if (archive.files.isEmpty ||
+          initialPlatform != ExonPlatform.arcade) {
+        throw const FormatException('Arşivde desteklenen bir oyun bulunamadı.');
       }
+    } finally {
       await inputStream.close();
-    } catch (_) {
-      // ZIP okunamazsa orijinal dosyayi oldugu gibi tasi
+    }
+
+    if (extracted != null && platform != null) {
+      await partFile.delete();
+      return _ZipInspectionResult(
+          resolvedPath: extracted, resolvedPlatform: platform);
     }
 
     // Gercek Arcade/FBNeo romseti: ZIP acilmadan, orijinal dosya adiyla saklanir.
     final Directory arcadeDir = _paths.romsDirFor(initialPlatform);
     await arcadeDir.create(recursive: true);
-    final File dest = File(p.join(arcadeDir.path, p.basename(initialTarget.path)));
+    final File dest =
+        File(p.join(arcadeDir.path, p.basename(initialTarget.path)));
     if (await dest.exists()) await dest.delete();
     await partFile.rename(dest.path);
     return _ZipInspectionResult(
@@ -472,6 +600,8 @@ class DownloadManager extends ChangeNotifier {
 }
 
 class _ActiveTransfer {
+  final Completer<void> done = Completer<void>();
+  final Completer<void> closed = Completer<void>();
   bool cancelled = false;
   StreamSubscription<List<int>>? subscription;
   IOSink? sink;

@@ -68,12 +68,10 @@ class _StoreViewState extends State<StoreView> {
         final List<GameEntry> games = widget.catalogService.filteredGames();
         final int activeSources = widget.catalogService.sources.length;
 
-        // Binlerce oyun iceren kataloglarda akici render icin ilk 120 sonucu goster
-        final List<GameEntry> visible =
-            games.length > 120 ? games.sublist(0, 120) : games;
-
+        final compact = MediaQuery.sizeOf(context).width < 900;
+        final inset = compact ? 16.0 : 48.0;
         return Padding(
-          padding: const EdgeInsets.fromLTRB(48, 24, 48, 20),
+          padding: EdgeInsets.fromLTRB(inset, compact ? 12 : 24, inset, 20),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
@@ -112,25 +110,42 @@ class _StoreViewState extends State<StoreView> {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  ElevatedButton.icon(
-                    onPressed: widget.catalogService.isScanning ||
-                            _searchCtrl.text.trim().isEmpty
-                        ? null
-                        : () => widget.catalogService.searchArchiveOrgLive(
-                              _searchCtrl.text,
-                              platform: q.platform,
-                            ),
-                    icon: const Icon(Icons.travel_explore, size: 18),
-                    label: Text(widget.catalogService.isScanning
-                        ? 'Aranıyor...'
-                        : 'Çevrimiçi Ara'),
-                  ),
+                  if (compact)
+                    IconButton(
+                        tooltip: 'Çevrimiçi Ara',
+                        icon: const Icon(Icons.travel_explore),
+                        onPressed: widget.catalogService.isScanning ||
+                                _searchCtrl.text.trim().isEmpty
+                            ? null
+                            : () => widget.catalogService.searchArchiveOrgLive(
+                                _searchCtrl.text,
+                                platform: q.platform))
+                  else
+                    ElevatedButton.icon(
+                      onPressed: widget.catalogService.isScanning ||
+                              _searchCtrl.text.trim().isEmpty
+                          ? null
+                          : () => widget.catalogService.searchArchiveOrgLive(
+                                _searchCtrl.text,
+                                platform: q.platform,
+                              ),
+                      icon: const Icon(Icons.travel_explore, size: 18),
+                      label: Text(widget.catalogService.isScanning
+                          ? 'Aranıyor...'
+                          : 'Çevrimiçi Ara'),
+                    ),
                   const SizedBox(width: 10),
-                  OutlinedButton.icon(
-                    onPressed: widget.onOpenSourcesSettings,
-                    icon: const Icon(Icons.add_link, size: 18),
-                    label: Text('Kaynaklar ($activeSources)'),
-                  ),
+                  if (compact)
+                    IconButton(
+                        tooltip: 'Kaynaklar',
+                        icon: const Icon(Icons.add_link),
+                        onPressed: widget.onOpenSourcesSettings)
+                  else
+                    OutlinedButton.icon(
+                      onPressed: widget.onOpenSourcesSettings,
+                      icon: const Icon(Icons.add_link, size: 18),
+                      label: Text('Kaynaklar ($activeSources)'),
+                    ),
                 ],
               ),
               const SizedBox(height: 12),
@@ -192,20 +207,20 @@ class _StoreViewState extends State<StoreView> {
                     _StoreChip(
                       label: 'En Popüler',
                       selected: q.sortBy == StoreSortBy.popularity,
-                      onTap: () => widget.catalogService
-                          .updateQuery(q.copyWith(sortBy: StoreSortBy.popularity)),
+                      onTap: () => widget.catalogService.updateQuery(
+                          q.copyWith(sortBy: StoreSortBy.popularity)),
                     ),
                     _StoreChip(
                       label: 'Yıl',
                       selected: q.sortBy == StoreSortBy.newestYear,
-                      onTap: () => widget.catalogService
-                          .updateQuery(q.copyWith(sortBy: StoreSortBy.newestYear)),
+                      onTap: () => widget.catalogService.updateQuery(
+                          q.copyWith(sortBy: StoreSortBy.newestYear)),
                     ),
                     _StoreChip(
                       label: 'A - Z',
                       selected: q.sortBy == StoreSortBy.titleAsc,
-                      onTap: () => widget.catalogService
-                          .updateQuery(q.copyWith(sortBy: StoreSortBy.titleAsc)),
+                      onTap: () => widget.catalogService.updateQuery(
+                          q.copyWith(sortBy: StoreSortBy.titleAsc)),
                     ),
                     const SizedBox(width: 8),
                     _StoreChip(
@@ -220,8 +235,7 @@ class _StoreViewState extends State<StoreView> {
               ),
               const SizedBox(height: 14),
               Text(
-                '${games.length} OYUN • $activeSources ETKİN KAYNAK'
-                '${games.length > visible.length ? ' (İLK ${visible.length} GÖSTERİLİYOR — ARAMA İLE DARALTIN)' : ''}',
+                '${games.length} OYUN • $activeSources ETKİN KAYNAK',
                 style: const TextStyle(
                   fontSize: 11,
                   letterSpacing: 1.6,
@@ -231,7 +245,7 @@ class _StoreViewState extends State<StoreView> {
               ),
               const SizedBox(height: 12),
               Expanded(
-                child: visible.isEmpty
+                child: games.isEmpty
                     ? Center(
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
@@ -268,11 +282,11 @@ class _StoreViewState extends State<StoreView> {
                           maxCrossAxisExtent: 280,
                           mainAxisSpacing: 16,
                           crossAxisSpacing: 16,
-                          childAspectRatio: 0.92,
+                          mainAxisExtent: 278,
                         ),
-                        itemCount: visible.length,
+                        itemCount: games.length,
                         itemBuilder: (BuildContext context, int i) {
-                          final GameEntry g = visible[i];
+                          final GameEntry g = games[i];
                           // Arka planda otomatik kapak + metadata yukleme
                           if (g.media.localCoverPath == null &&
                               g.media.localHeroPath == null) {
@@ -287,7 +301,7 @@ class _StoreViewState extends State<StoreView> {
                                       cache.localHeroPath != null ||
                                       cache.translatedDescriptionTr != null)) {
                                 widget.catalogService
-                                    .updateGameEntry(g.copyWith(media: cache));
+                                    .updateGameMedia(g.id, cache);
                               }
                             });
                           }
@@ -500,20 +514,22 @@ class _StoreVitrinCardState extends State<_StoreVitrinCard> {
                         ),
                         const SizedBox(height: 8),
                       ],
-                      Row(
-                        children: <Widget>[
-                          Icon(ctaIcon, size: 16, color: ctaColor),
-                          const SizedBox(width: 6),
-                          Text(
-                            ctaText,
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
-                              color: ctaColor,
-                            ),
-                          ),
-                        ],
-                      ),
+                      FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Row(
+                            children: <Widget>[
+                              Icon(ctaIcon, size: 16, color: ctaColor),
+                              const SizedBox(width: 6),
+                              Text(
+                                ctaText,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: ctaColor,
+                                ),
+                              ),
+                            ],
+                          )),
                     ],
                   ),
                 ),

@@ -89,7 +89,8 @@ abstract final class ExonTheme {
         filled: true,
         fillColor: ExonColors.bg1,
         hintStyle: const TextStyle(color: ExonColors.textMuted),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(6),
           borderSide: const BorderSide(color: ExonColors.line2),
@@ -129,6 +130,32 @@ abstract final class ExonTheme {
           ),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
         ),
+      ),
+    );
+  }
+}
+
+class ExonEntrance extends StatelessWidget {
+  const ExonEntrance(
+      {super.key,
+      required this.child,
+      required this.duration,
+      this.from = const Offset(0, 10)});
+  final Widget child;
+  final Duration duration;
+  final Offset from;
+
+  @override
+  Widget build(BuildContext context) {
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration:
+          MediaQuery.disableAnimationsOf(context) ? Duration.zero : duration,
+      curve: const Cubic(.2, .7, .2, 1),
+      child: child,
+      builder: (_, value, content) => Opacity(
+        opacity: value,
+        child: Transform.translate(offset: from * (1 - value), child: content),
       ),
     );
   }

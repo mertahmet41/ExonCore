@@ -126,124 +126,141 @@ class _LibraryViewState extends State<LibraryView> {
             .where((DownloadTask t) => t.status != DownloadStatus.completed)
             .toList();
 
+        final compact = MediaQuery.sizeOf(context).width < 800;
+        final showDetail =
+            !compact || (_selectedId != null && selected != null);
         return Row(
           children: <Widget>[
             // Sol Panel (mockup .lib-side, 312px)
-            Container(
-              width: 312,
-              decoration: const BoxDecoration(
-                color: ExonColors.bg1,
-                border: Border(right: BorderSide(color: ExonColors.line)),
-              ),
-              child: Column(
-                children: <Widget>[
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
-                    child: Column(
-                      children: <Widget>[
-                        TextField(
-                          controller: _searchCtrl,
-                          onChanged: (_) => setState(() {}),
-                          decoration: const InputDecoration(
-                            hintText: 'Kütüphanede ara',
-                            prefixIcon: Icon(Icons.search, size: 18),
-                            isDense: true,
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        GridView.count(
-                          crossAxisCount: 2,
-                          shrinkWrap: true,
-                          physics: const NeverScrollableScrollPhysics(),
-                          mainAxisSpacing: 6,
-                          crossAxisSpacing: 6,
-                          childAspectRatio: 3.8,
-                          children: <Widget>[
-                            _filterTile('Tümü', all.length, _LibFilter.all),
-                            _filterTile(
-                              'Yüklü',
-                              all.where((GameEntry g) => g.isInstalled).length,
-                              _LibFilter.installed,
-                            ),
-                            _filterTile(
-                              'İndirilen',
-                              activeQueue.length,
-                              _LibFilter.downloading,
-                            ),
-                            _filterTile(
-                              'Favoriler',
-                              all
-                                  .where((GameEntry g) =>
-                                      active?.gameStats[g.id]?.isFavorite ==
-                                      true)
-                                  .length,
-                              _LibFilter.favorites,
-                            ),
-                          ],
-                        ),
-                        if (_platformFilter != null) ...<Widget>[
-                          const SizedBox(height: 8),
-                          Align(
-                            alignment: Alignment.centerLeft,
-                            child: InputChip(
-                              label: Text(
-                                'Platform: ${PlatformCatalog.byPlatform(_platformFilter!).name}',
-                                style: const TextStyle(fontSize: 11.5),
-                              ),
-                              onDeleted: () =>
-                                  setState(() => _platformFilter = null),
+            if (!compact || !showDetail)
+              Container(
+                width: compact ? MediaQuery.sizeOf(context).width : 312,
+                decoration: const BoxDecoration(
+                  color: ExonColors.bg1,
+                  border: Border(right: BorderSide(color: ExonColors.line)),
+                ),
+                child: Column(
+                  children: <Widget>[
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+                      child: Column(
+                        children: <Widget>[
+                          TextField(
+                            controller: _searchCtrl,
+                            onChanged: (_) => setState(() {}),
+                            decoration: const InputDecoration(
+                              hintText: 'Kütüphanede ara',
+                              prefixIcon: Icon(Icons.search, size: 18),
+                              isDense: true,
                             ),
                           ),
-                        ],
-                      ],
-                    ),
-                  ),
-                  const Divider(height: 1),
-                  Expanded(
-                    child: items.isEmpty
-                        ? const Center(
-                            child: Padding(
-                              padding: EdgeInsets.all(20),
-                              child: Text(
-                                'Eşleşen oyun bulunamadı.',
-                                style: TextStyle(color: ExonColors.textMuted),
-                              ),
-                            ),
-                          )
-                        : ListView(
-                            padding: const EdgeInsets.all(8),
+                          const SizedBox(height: 10),
+                          GridView.count(
+                            crossAxisCount: 2,
+                            shrinkWrap: true,
+                            physics: const NeverScrollableScrollPhysics(),
+                            mainAxisSpacing: 6,
+                            crossAxisSpacing: 6,
+                            childAspectRatio: 3.8,
                             children: <Widget>[
-                              for (final PlatformSpec spec in PlatformCatalog.all)
-                                ..._buildPlatformGroup(spec, items, selected),
+                              _filterTile('Tümü', all.length, _LibFilter.all),
+                              _filterTile(
+                                'Yüklü',
+                                all
+                                    .where((GameEntry g) => g.isInstalled)
+                                    .length,
+                                _LibFilter.installed,
+                              ),
+                              _filterTile(
+                                'İndirilen',
+                                activeQueue.length,
+                                _LibFilter.downloading,
+                              ),
+                              _filterTile(
+                                'Favoriler',
+                                all
+                                    .where((GameEntry g) =>
+                                        active?.gameStats[g.id]?.isFavorite ==
+                                        true)
+                                    .length,
+                                _LibFilter.favorites,
+                              ),
                             ],
                           ),
-                  ),
-                ],
-              ),
-            ),
-            // Sag Detay + Alt Indirme Seridi
-            Expanded(
-              child: Column(
-                children: <Widget>[
-                  Expanded(
-                    child: selected == null
-                        ? const Center(
-                            child: Text(
-                              'Kütüphanenizde görüntülenecek oyun yok.',
-                              style: TextStyle(color: ExonColors.textSecondary),
+                          if (_platformFilter != null) ...<Widget>[
+                            const SizedBox(height: 8),
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: InputChip(
+                                label: Text(
+                                  'Platform: ${PlatformCatalog.byPlatform(_platformFilter!).name}',
+                                  style: const TextStyle(fontSize: 11.5),
+                                ),
+                                onDeleted: () =>
+                                    setState(() => _platformFilter = null),
+                              ),
                             ),
-                          )
-                        : _buildDetail(context, selected, active),
-                  ),
-                  if (activeQueue.isNotEmpty)
-                    _LibDownloadStrip(
-                      task: activeQueue.first,
-                      queueCount: activeQueue.length,
-                      onOpenDrawer: widget.onOpenDownloads,
+                          ],
+                        ],
+                      ),
                     ),
-                ],
+                    const Divider(height: 1),
+                    Expanded(
+                      child: items.isEmpty
+                          ? const Center(
+                              child: Padding(
+                                padding: EdgeInsets.all(20),
+                                child: Text(
+                                  'Eşleşen oyun bulunamadı.',
+                                  style: TextStyle(color: ExonColors.textMuted),
+                                ),
+                              ),
+                            )
+                          : ListView(
+                              padding: const EdgeInsets.all(8),
+                              children: <Widget>[
+                                for (final PlatformSpec spec
+                                    in PlatformCatalog.all)
+                                  ..._buildPlatformGroup(spec, items, selected),
+                              ],
+                            ),
+                    ),
+                  ],
+                ),
               ),
-            ),
+            // Sag Detay + Alt Indirme Seridi
+            if (showDetail)
+              Expanded(
+                child: Column(
+                  children: <Widget>[
+                    if (compact)
+                      Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextButton.icon(
+                              onPressed: () =>
+                                  setState(() => _selectedId = null),
+                              icon: const Icon(Icons.arrow_back),
+                              label: const Text('Kütüphane'))),
+                    Expanded(
+                      child: selected == null
+                          ? const Center(
+                              child: Text(
+                                'Kütüphanenizde görüntülenecek oyun yok.',
+                                style:
+                                    TextStyle(color: ExonColors.textSecondary),
+                              ),
+                            )
+                          : _buildDetail(context, selected, active),
+                    ),
+                    if (activeQueue.isNotEmpty)
+                      _LibDownloadStrip(
+                        task: activeQueue.first,
+                        queueCount: activeQueue.length,
+                        onOpenDrawer: widget.onOpenDownloads,
+                      ),
+                  ],
+                ),
+              ),
           ],
         );
       },
@@ -368,13 +385,15 @@ class _LibraryViewState extends State<LibraryView> {
         child: Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: <Widget>[
-            Text(
+            Flexible(
+                child: Text(
               label,
               style: TextStyle(
                 fontSize: 12,
-                color: active ? ExonColors.textPrimary : ExonColors.textSecondary,
+                color:
+                    active ? ExonColors.textPrimary : ExonColors.textSecondary,
               ),
-            ),
+            )),
             Text(
               '$count',
               style: const TextStyle(fontSize: 11, color: ExonColors.textMuted),
@@ -710,14 +729,16 @@ class _LibDownloadStrip extends StatelessWidget {
                 value: task.progress,
                 minHeight: 5,
                 backgroundColor: ExonColors.line,
-                valueColor: const AlwaysStoppedAnimation<Color>(ExonColors.warn),
+                valueColor:
+                    const AlwaysStoppedAnimation<Color>(ExonColors.warn),
               ),
             ),
           ),
           const SizedBox(width: 14),
           Text(
             '%${(task.progress * 100).round()} • ${task.speedMbPerSec.toStringAsFixed(1)} MB/sn',
-            style: const TextStyle(fontSize: 12, color: ExonColors.textSecondary),
+            style:
+                const TextStyle(fontSize: 12, color: ExonColors.textSecondary),
           ),
           const Spacer(),
           OutlinedButton(

@@ -192,10 +192,34 @@ class _ExonAppShellState extends State<ExonAppShell> {
     });
   }
 
+  bool _launching = false;
+
   Future<void> _launchGame(GameEntry game) async {
+    if (_launching || _stage != _ShellStage.home) return;
+    _launching = true;
+    try {
+      await _prepareGame(game);
+    } catch (error) {
+      if (!mounted) return;
+      widget.ffiService.stopSession();
+      setState(() {
+        _runningGame = game;
+        _launchError = 'Oyun hazırlanamadı: $error';
+        _stage = _ShellStage.inGame;
+      });
+    } finally {
+      _launching = false;
+      if (mounted && _preparingCoreLabel != null) {
+        setState(() => _preparingCoreLabel = null);
+      }
+    }
+  }
+
+  Future<void> _prepareGame(GameEntry game) async {
     final PlatformSpec spec = PlatformCatalog.byPlatform(game.platform);
     final bool alreadyReady =
         await widget.coreManager.isCoreInstalled(game.platform);
+    if (!mounted) return;
     if (!alreadyReady) {
       setState(() => _preparingCoreLabel = spec.coreDisplayName);
     }
@@ -240,21 +264,21 @@ class _ExonAppShellState extends State<ExonAppShell> {
         if (!dep.isReady) {
           // Ekli katalog kaynaklarinda eksik parent/BIOS varsa otomatik indirmeyi dene
           for (final String reqFile in dep.missingRequiredFiles) {
-            final GameEntry? match = widget.catalogService.allGames
-                .cast<GameEntry?>()
-                .firstWhere(
-                  (GameEntry? g) =>
-                      g != null &&
-                      g.fileName.toLowerCase() == reqFile.toLowerCase() &&
-                      g.isDownloadable,
-                  orElse: () => null,
-                );
+            final GameEntry? match =
+                widget.catalogService.allGames.cast<GameEntry?>().firstWhere(
+                      (GameEntry? g) =>
+                          g != null &&
+                          g.fileName.toLowerCase() == reqFile.toLowerCase() &&
+                          g.isDownloadable,
+                      orElse: () => null,
+                    );
             if (match != null) {
               await widget.downloadManager.enqueueGame(match);
               await widget.downloadManager.waitForCompletion(match.id);
             }
           }
-          final FbneoDependencyCheck recheck = await FbneoParentResolver.inspect(
+          final FbneoDependencyCheck recheck =
+              await FbneoParentResolver.inspect(
             romPath: game.localRomPath!,
             systemDir: sysDir,
           );
@@ -305,6 +329,11 @@ class _ExonAppShellState extends State<ExonAppShell> {
       context: context,
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
+      constraints: const BoxConstraints(maxWidth: double.infinity),
+      barrierColor: const Color(0x73000000),
+      sheetAnimationStyle: const AnimationStyle(
+          duration: Duration(milliseconds: 350),
+          reverseDuration: Duration(milliseconds: 350)),
       builder: (BuildContext _) =>
           DownloadDrawerSheet(downloadManager: widget.downloadManager),
     );
@@ -344,7 +373,8 @@ class _ExonAppShellState extends State<ExonAppShell> {
             const SingleActivator(LogicalKeyboardKey.goBack):
                 const DismissIntent(),
           },
-          home: Builder(builder: (BuildContext ctx) => _buildStage(ctx, strings)),
+          home:
+              Builder(builder: (BuildContext ctx) => _buildStage(ctx, strings)),
         );
       },
     );
@@ -435,7 +465,12 @@ class _ExonAppShellState extends State<ExonAppShell> {
               children: <Widget>[
                 Column(
                   children: <Widget>[
-                    _buildTopBar(context, active, strings),
+                    if (widget.targetConfig.enableTouchVirtualControls ||
+                        MediaQuery.sizeOf(context).width < 1150)
+                      SafeArea(
+                          bottom: false, child: _compactMenu(context, strings))
+                    else
+                      _buildTopBar(context, active, strings),
                     Expanded(
                       child: AnimatedSwitcher(
                         duration: const Duration(milliseconds: 220),
@@ -446,7 +481,9 @@ class _ExonAppShellState extends State<ExonAppShell> {
                         ),
                       ),
                     ),
-                    _buildLegendBar(strings),
+                    if (!widget.targetConfig.enableTouchVirtualControls &&
+                        MediaQuery.sizeOf(context).width >= 900)
+                      _buildLegendBar(strings),
                   ],
                 ),
                 if (_preparingCoreLabel != null)
@@ -492,6 +529,39 @@ class _ExonAppShellState extends State<ExonAppShell> {
     }
   }
 
+  Widget _compactMenu(BuildContext context, AppStrings strings) {
+    final tabs = _tabsFor(strings);
+    return Material(
+      color: ExonColors.bg0,
+      child: Row(children: [
+        PopupMenuButton<int>(
+          tooltip: 'Menü',
+          icon: const Icon(Icons.menu),
+          initialValue: _tabIndex,
+          onSelected: (index) => setState(() => _tabIndex = index),
+          itemBuilder: (_) => [
+            for (int i = 0; i < tabs.length; i++)
+              PopupMenuItem(value: i, child: Text(tabs[i].label)),
+          ],
+        ),
+        const ExonLogoMark(size: 24),
+        const SizedBox(width: 10),
+        Expanded(
+            child:
+                Text(tabs[_tabIndex].label, overflow: TextOverflow.ellipsis)),
+        IconButton(
+            tooltip: strings.downloads,
+            icon: const Icon(Icons.download),
+            onPressed: () => _openDownloadDrawer(context)),
+        IconButton(
+            tooltip: 'Profil',
+            icon: const Icon(Icons.account_circle_outlined),
+            onPressed: () =>
+                setState(() => _stage = _ShellStage.profileSelect)),
+      ]),
+    );
+  }
+
   Widget _buildTopBar(
     BuildContext context,
     UserProfile? active,
@@ -535,12 +605,26 @@ class _ExonAppShellState extends State<ExonAppShell> {
             ),
           ),
           const SizedBox(width: 24),
-          const ExonKbdChip(label: 'Q', subtle: true),
-          const SizedBox(width: 6),
-          for (int i = 0; i < tabs.length; i++) _buildTabButton(i, tabs[i]),
-          const SizedBox(width: 6),
-          const ExonKbdChip(label: 'E', subtle: true),
-          const Spacer(),
+          Expanded(
+              child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Row(children: [
+                    ExonKbdChip(
+                        label: widget.targetConfig.target == ExonBuildTarget.tv
+                            ? 'LB'
+                            : 'Q',
+                        subtle: true),
+                    const SizedBox(width: 6),
+                    for (int i = 0; i < tabs.length; i++)
+                      _buildTabButton(i, tabs[i]),
+                    const SizedBox(width: 6),
+                    ExonKbdChip(
+                        label: widget.targetConfig.target == ExonBuildTarget.tv
+                            ? 'RB'
+                            : 'E',
+                        subtle: true),
+                  ]))),
           if (_availableUpdate != null && _availableUpdate!.hasUpdate)
             Padding(
               padding: const EdgeInsets.only(right: 8),
@@ -583,7 +667,8 @@ class _ExonAppShellState extends State<ExonAppShell> {
             animation: widget.downloadManager,
             builder: (BuildContext _, Widget? __) {
               final List<DownloadTask> activeList = widget.downloadManager.queue
-                  .where((DownloadTask t) => t.status != DownloadStatus.completed)
+                  .where(
+                      (DownloadTask t) => t.status != DownloadStatus.completed)
                   .toList();
               final DownloadTask? first =
                   activeList.isNotEmpty ? activeList.first : null;
@@ -635,7 +720,8 @@ class _ExonAppShellState extends State<ExonAppShell> {
                   _isOnline ? strings.online : strings.offline,
                   style: TextStyle(
                     fontSize: 12.5,
-                    color: _isOnline ? ExonColors.textSecondary : ExonColors.err,
+                    color:
+                        _isOnline ? ExonColors.textSecondary : ExonColors.err,
                   ),
                 ),
               ],
@@ -732,6 +818,7 @@ class _ExonAppShellState extends State<ExonAppShell> {
   }
 
   Widget _buildLegendBar(AppStrings strings) {
+    final tv = widget.targetConfig.target == ExonBuildTarget.tv;
     return Container(
       height: 40,
       padding: const EdgeInsets.symmetric(horizontal: 28),
@@ -750,7 +837,7 @@ class _ExonAppShellState extends State<ExonAppShell> {
             padding: EdgeInsets.symmetric(horizontal: 12),
             child: Text('•', style: TextStyle(color: ExonColors.textMuted)),
           ),
-          const ExonKbdChip(label: 'Enter'),
+          ExonKbdChip(label: tv ? 'OK' : 'Enter'),
           const SizedBox(width: 6),
           Text(strings.legendSelect,
               style: const TextStyle(
@@ -759,7 +846,7 @@ class _ExonAppShellState extends State<ExonAppShell> {
             padding: EdgeInsets.symmetric(horizontal: 12),
             child: Text('•', style: TextStyle(color: ExonColors.textMuted)),
           ),
-          const ExonKbdChip(label: 'Q / E'),
+          ExonKbdChip(label: tv ? 'LB / RB' : 'Q / E'),
           const SizedBox(width: 6),
           Text(strings.legendTabs,
               style: const TextStyle(
@@ -768,7 +855,7 @@ class _ExonAppShellState extends State<ExonAppShell> {
             padding: EdgeInsets.symmetric(horizontal: 12),
             child: Text('•', style: TextStyle(color: ExonColors.textMuted)),
           ),
-          const ExonKbdChip(label: 'Esc'),
+          ExonKbdChip(label: tv ? 'Geri' : 'Esc'),
           const SizedBox(width: 6),
           Text(strings.legendBack,
               style: const TextStyle(

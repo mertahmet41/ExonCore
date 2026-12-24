@@ -276,13 +276,13 @@ class _ProfileSelectScreenState extends State<ProfileSelectScreen> {
           return SafeArea(
             child: Column(
               children: <Widget>[
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 36, vertical: 22),
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 36, vertical: 22),
                   child: Row(
                     children: <Widget>[
-                      const ExonLogoMark(size: 28),
-                      const SizedBox(width: 10),
-                      const Text(
+                      ExonLogoMark(size: 28),
+                      SizedBox(width: 10),
+                      Text(
                         'EXONCORE',
                         style: TextStyle(
                           fontSize: 16,

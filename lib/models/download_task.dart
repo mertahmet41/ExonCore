@@ -65,6 +65,7 @@ class DownloadTask {
   }
 
   DownloadTask copyWith({
+    String? targetPath,
     int? totalBytes,
     int? receivedBytes,
     double? bytesPerSecond,
@@ -78,7 +79,7 @@ class DownloadTask {
       title: title,
       platform: platform,
       url: url,
-      targetPath: targetPath,
+      targetPath: targetPath ?? this.targetPath,
       expectedSha256: expectedSha256,
       extractZip: extractZip,
       totalBytes: totalBytes ?? this.totalBytes,

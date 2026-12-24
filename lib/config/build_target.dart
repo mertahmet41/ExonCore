@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:flutter/services.dart' show appFlavor;
+
 import '../theme/exon_theme.dart';
 
 /// Derleme hedefi / flavor sabiti.
@@ -65,7 +67,8 @@ class BuildTargetConfig {
   }
 
   static ExonBuildTarget _resolveFromEnvironment() {
-    switch (_definedTarget.toLowerCase()) {
+    switch ((_definedTarget.isEmpty ? appFlavor ?? '' : _definedTarget)
+        .toLowerCase()) {
       case 'mobile':
         return ExonBuildTarget.mobile;
       case 'tv':

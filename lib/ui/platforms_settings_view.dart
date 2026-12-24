@@ -61,7 +61,7 @@ class _PlatformsViewState extends State<PlatformsView> {
                     maxCrossAxisExtent: 340,
                     mainAxisSpacing: 16,
                     crossAxisSpacing: 16,
-                    childAspectRatio: 1.05,
+                    mainAxisExtent: 348,
                   ),
                   itemCount: PlatformCatalog.all.length,
                   itemBuilder: (BuildContext context, int i) {
@@ -75,7 +75,8 @@ class _PlatformsViewState extends State<PlatformsView> {
                         .length;
                     return FutureBuilder<bool>(
                       future: widget.coreManager.isCoreInstalled(spec.platform),
-                      builder: (BuildContext context, AsyncSnapshot<bool> snap) {
+                      builder:
+                          (BuildContext context, AsyncSnapshot<bool> snap) {
                         final bool coreReady = snap.data ?? false;
                         return InkWell(
                           onTap: () => widget.onSelectPlatform(spec.platform),
@@ -115,9 +116,9 @@ class _PlatformsViewState extends State<PlatformsView> {
                                           '$count oyun • $installedCount yüklü',
                                         ),
                                         const SizedBox(height: 6),
-                                        Row(
-                                          mainAxisAlignment:
-                                              MainAxisAlignment.spaceBetween,
+                                        Wrap(
+                                          alignment: WrapAlignment.spaceBetween,
+                                          runSpacing: 4,
                                           children: <Widget>[
                                             const Text(
                                               'Sistem Çekirdeği',
@@ -162,11 +163,15 @@ class _PlatformsViewState extends State<PlatformsView> {
   }
 
   Widget _pcRow(String k, String v) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    return Wrap(
+      alignment: WrapAlignment.spaceBetween,
       children: <Widget>[
-        Text(k, style: const TextStyle(fontSize: 12, color: ExonColors.textSecondary)),
-        Text(v, style: const TextStyle(fontSize: 12, color: ExonColors.textPrimary)),
+        Text(k,
+            style:
+                const TextStyle(fontSize: 12, color: ExonColors.textSecondary)),
+        Text(v,
+            style:
+                const TextStyle(fontSize: 12, color: ExonColors.textPrimary)),
       ],
     );
   }
@@ -316,6 +321,32 @@ class _SettingsViewState extends State<SettingsView> {
         widget.settingsService,
       ]),
       builder: (BuildContext context, Widget? _) {
+        if (MediaQuery.sizeOf(context).width < 800) {
+          final labels = [
+            widget.strings.settingsGeneral,
+            widget.strings.settingsDisplay,
+            widget.strings.settingsSources,
+            widget.strings.settingsCores,
+            widget.strings.settingsStorage,
+            widget.strings.settingsUpdates
+          ];
+          return Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Column(children: [
+                DropdownButton<SettingsSection>(
+                    value: _section,
+                    isExpanded: true,
+                    items: [
+                      for (final sec in SettingsSection.values)
+                        DropdownMenuItem(
+                            value: sec, child: Text(labels[sec.index]))
+                    ],
+                    onChanged: (sec) {
+                      if (sec != null) setState(() => _section = sec);
+                    }),
+                Expanded(child: SingleChildScrollView(child: _buildSection())),
+              ]));
+        }
         return Row(
           children: <Widget>[
             Container(
@@ -373,7 +404,8 @@ class _SettingsViewState extends State<SettingsView> {
               Icon(
                 ic,
                 size: 18,
-                color: active ? ExonColors.accentText : ExonColors.textSecondary,
+                color:
+                    active ? ExonColors.accentText : ExonColors.textSecondary,
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -444,9 +476,13 @@ class _SettingsViewState extends State<SettingsView> {
           ),
         ),
         const SizedBox(height: 10),
-        Row(
+        Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: <Widget>[
-            Expanded(
+            SizedBox(
+              width: 350,
               child: TextField(
                 controller: _urlCtrl,
                 onSubmitted: (_) => _importUrl(),
@@ -457,7 +493,6 @@ class _SettingsViewState extends State<SettingsView> {
                 ),
               ),
             ),
-            const SizedBox(width: 10),
             DropdownButtonHideUnderline(
               child: Container(
                 height: 46,
@@ -490,7 +525,6 @@ class _SettingsViewState extends State<SettingsView> {
                 ),
               ),
             ),
-            const SizedBox(width: 10),
             ElevatedButton.icon(
               onPressed: scanning ? null : () => _importUrl(),
               icon: Icon(scanning ? Icons.hourglass_top : Icons.add, size: 18),
@@ -713,12 +747,17 @@ class _SettingsViewState extends State<SettingsView> {
                           bottom: BorderSide(color: ExonColors.line),
                         ),
                       ),
-                      child: Row(
+                      child: Flex(
+                        direction: MediaQuery.sizeOf(context).width < 960
+                            ? Axis.vertical
+                            : Axis.horizontal,
+                        mainAxisSize: MainAxisSize.min,
                         children: <Widget>[
                           const Icon(Icons.memory,
                               size: 20, color: ExonColors.accentText),
                           const SizedBox(width: 14),
-                          Expanded(
+                          Flexible(
+                            fit: FlexFit.loose,
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: <Widget>[
@@ -817,8 +856,8 @@ class _SettingsViewState extends State<SettingsView> {
           'Oturum kapatılırken Slot 1 üzerine otomatik hızlı kayıt alır.',
           Switch(
             value: st.autoSaveOnExit,
-            onChanged: (bool v) => widget.settingsService
-                .update(st.copyWith(autoSaveOnExit: v)),
+            onChanged: (bool v) =>
+                widget.settingsService.update(st.copyWith(autoSaveOnExit: v)),
           ),
         ),
         _optRow(
@@ -826,8 +865,8 @@ class _SettingsViewState extends State<SettingsView> {
           'Yüklü olmayan bir platformun oyunu açıldığında ilgili libretro çekirdeğini indirir.',
           Switch(
             value: st.autoCoreDownload,
-            onChanged: (bool v) => widget.settingsService
-                .update(st.copyWith(autoCoreDownload: v)),
+            onChanged: (bool v) =>
+                widget.settingsService.update(st.copyWith(autoCoreDownload: v)),
           ),
         ),
         _optRow(
@@ -958,7 +997,11 @@ class _SettingsViewState extends State<SettingsView> {
           Wrap(
             spacing: 8,
             children: <Widget>[
-              for (final String r in const <String>['1280x720', '1600x900', '1920x1080'])
+              for (final String r in const <String>[
+                '1280x720',
+                '1600x900',
+                '1920x1080'
+              ])
                 ChoiceChip(
                   label: Text(r),
                   selected: st.windowResolution == r,
@@ -978,9 +1021,15 @@ class _SettingsViewState extends State<SettingsView> {
       decoration: const BoxDecoration(
         border: Border(bottom: BorderSide(color: ExonColors.line)),
       ),
-      child: Row(
+      child: Flex(
+        direction: MediaQuery.sizeOf(context).width < 1200
+            ? Axis.vertical
+            : Axis.horizontal,
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          Expanded(
+          Flexible(
+            fit: FlexFit.loose,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
@@ -1003,8 +1052,9 @@ class _SettingsViewState extends State<SettingsView> {
               ],
             ),
           ),
-          const SizedBox(width: 24),
-          control,
+          const SizedBox(width: 24, height: 12),
+          SingleChildScrollView(
+              scrollDirection: Axis.horizontal, child: control),
         ],
       ),
     );
@@ -1083,9 +1133,8 @@ class _SettingsViewState extends State<SettingsView> {
               color: ExonColors.surface,
               borderRadius: BorderRadius.circular(10),
               border: Border.all(
-                color: _updateResult!.hasUpdate
-                    ? ExonColors.ok
-                    : ExonColors.line,
+                color:
+                    _updateResult!.hasUpdate ? ExonColors.ok : ExonColors.line,
               ),
             ),
             child: Column(

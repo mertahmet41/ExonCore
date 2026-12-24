@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 
 import '../models/controller_slot.dart';
 import '../services/controller_service.dart';
@@ -108,370 +109,419 @@ class _ControllersViewState extends State<ControllersView> {
         final List<ControlButtonDef> defs =
             ControllerService.buttonsForMode(slot.mode);
 
+        if (MediaQuery.sizeOf(context).width < 1150) {
+          return ListView(padding: const EdgeInsets.all(16), children: [
+            DropdownButton<String>(
+                value: slot.id,
+                isExpanded: true,
+                items: [
+                  for (final s in slots)
+                    DropdownMenuItem(value: s.id, child: Text(s.name))
+                ],
+                onChanged: (id) {
+                  if (id != null) {
+                    setState(() {
+                      _selectedSlotId = id;
+                      _assigningBtnId = null;
+                      _lastHitBtnId = null;
+                    });
+                  }
+                }),
+            if (slot.kind == ControllerSlotKind.gamepad)
+              DropdownButton<ControllerLayoutMode>(
+                  value: slot.mode,
+                  isExpanded: true,
+                  items: const [
+                    DropdownMenuItem(
+                        value: ControllerLayoutMode.modernGamepad,
+                        child: Text('Modern Gamepad')),
+                    DropdownMenuItem(
+                        value: ControllerLayoutMode.classicArcade,
+                        child: Text('Atari Kolu (Arcade)')),
+                    DropdownMenuItem(
+                        value: ControllerLayoutMode.keyboardPc,
+                        child: Text('Klavye (PC)')),
+                  ],
+                  onChanged: (mode) {
+                    if (mode == null) return;
+                    setState(() => _assigningBtnId = null);
+                    widget.controllerService.setSlotMode(slot.id, mode);
+                  }),
+            SizedBox(height: 220, child: _diagram(slot)),
+            for (final b in defs)
+              ListTile(
+                  title: Text(b.functionLabel),
+                  leading: Text(b.shortLabel),
+                  trailing: Text(_assigningBtnId == b.id
+                      ? 'Tuş bekleniyor…'
+                      : slot.bindings[b.id] ?? b.defaultKey),
+                  onTap: () => setState(() => _assigningBtnId = b.id)),
+            OutlinedButton.icon(
+                icon: const Icon(Icons.restart_alt),
+                label: const Text('Sıfırla'),
+                onPressed: () {
+                  setState(() => _assigningBtnId = null);
+                  widget.controllerService.resetSlotDefaults(slot.id);
+                }),
+          ]);
+        }
+
         return Row(
           children: <Widget>[
-              // Sol: 5 Gamepad + 2 TV Kumandasi slotlari
-              Container(
-                width: 280,
-                decoration: const BoxDecoration(
-                  color: ExonColors.bg1,
-                  border: Border(right: BorderSide(color: ExonColors.line)),
-                ),
-                child: ListView(
-                  padding: const EdgeInsets.all(14),
-                  children: <Widget>[
-                    const Padding(
-                      padding: EdgeInsets.fromLTRB(4, 4, 4, 8),
-                      child: Text(
-                        'OYUNCU GAMEPAD SLOTLARI (1-5)',
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          letterSpacing: 1.4,
-                          fontWeight: FontWeight.w700,
-                          color: ExonColors.textMuted,
-                        ),
-                      ),
-                    ),
-                    for (final ControllerSlot s in slots
-                        .where((ControllerSlot x) =>
-                            x.kind == ControllerSlotKind.gamepad))
-                      _slotCard(s, s.id == slot.id),
-                    const Padding(
-                      padding: EdgeInsets.fromLTRB(4, 14, 4, 8),
-                      child: Text(
-                        'TV KUMANDALARI (1-2)',
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          letterSpacing: 1.4,
-                          fontWeight: FontWeight.w700,
-                          color: ExonColors.textMuted,
-                        ),
-                      ),
-                    ),
-                    for (final ControllerSlot s in slots
-                        .where((ControllerSlot x) =>
-                            x.kind == ControllerSlotKind.tvRemote))
-                      _slotCard(s, s.id == slot.id),
-                  ],
-                ),
+            // Sol: 5 Gamepad + 2 TV Kumandasi slotlari
+            Container(
+              width: 280,
+              decoration: const BoxDecoration(
+                color: ExonColors.bg1,
+                border: Border(right: BorderSide(color: ExonColors.line)),
               ),
-              // Sag: Mod Secimi + Canli Vektor Sema + Tus Esleme Listesi
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(32, 24, 32, 24),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Row(
-                        children: <Widget>[
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: <Widget>[
-                              Text(
-                                slot.name,
-                                style: const TextStyle(
-                                  fontSize: 24,
-                                  fontWeight: FontWeight.w800,
-                                  color: ExonColors.textPrimary,
-                                ),
-                              ),
-                              Text(
-                                slot.deviceLabel,
-                                style: const TextStyle(
-                                  fontSize: 12.5,
-                                  color: ExonColors.textMuted,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const Spacer(),
-                          if (slot.kind == ControllerSlotKind.gamepad)
-                            Container(
-                              padding: const EdgeInsets.all(4),
-                              decoration: BoxDecoration(
-                                color: ExonColors.bg1,
-                                borderRadius: BorderRadius.circular(8),
-                                border: Border.all(color: ExonColors.line),
-                              ),
-                              child: Row(
-                                children: <Widget>[
-                                  _modeSwitchBtn(
-                                    label: 'Modern Gamepad',
-                                    icon: Icons.sports_esports_outlined,
-                                    selected: slot.mode ==
-                                        ControllerLayoutMode.modernGamepad,
-                                    onTap: () {
-                                      setState(() => _assigningBtnId = null);
-                                      widget.controllerService.setSlotMode(
-                                        slot.id,
-                                        ControllerLayoutMode.modernGamepad,
-                                      );
-                                    },
-                                  ),
-                                  const SizedBox(width: 4),
-                                  _modeSwitchBtn(
-                                    label: 'Atari Kolu (Arcade)',
-                                    icon: Icons.gamepad_outlined,
-                                    selected: slot.mode ==
-                                        ControllerLayoutMode.classicArcade,
-                                    onTap: () {
-                                      setState(() => _assigningBtnId = null);
-                                      widget.controllerService.setSlotMode(
-                                        slot.id,
-                                        ControllerLayoutMode.classicArcade,
-                                      );
-                                    },
-                                  ),
-                                  const SizedBox(width: 4),
-                                  _modeSwitchBtn(
-                                    label: 'Klavye (PC)',
-                                    icon: Icons.keyboard_outlined,
-                                    selected: slot.mode ==
-                                        ControllerLayoutMode.keyboardPc,
-                                    onTap: () {
-                                      setState(() => _assigningBtnId = null);
-                                      widget.controllerService.setSlotMode(
-                                        slot.id,
-                                        ControllerLayoutMode.keyboardPc,
-                                      );
-                                    },
-                                  ),
-                                ],
-                              ),
-                            )
-                          else
-                            const ExonStatusPill(
-                              label: 'TV Kumandası (D-Pad) Modu',
-                              tone: PillTone.accent,
-                            ),
-                          const SizedBox(width: 10),
-                          OutlinedButton.icon(
-                            onPressed: () {
-                              setState(() => _assigningBtnId = null);
-                              widget.controllerService
-                                  .resetSlotDefaults(slot.id);
-                            },
-                            icon: const Icon(Icons.restart_alt, size: 16),
-                            label: const Text('Sıfırla'),
-                          ),
-                        ],
+              child: ListView(
+                padding: const EdgeInsets.all(14),
+                children: <Widget>[
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(4, 4, 4, 8),
+                    child: Text(
+                      'OYUNCU GAMEPAD SLOTLARI (1-5)',
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        letterSpacing: 1.4,
+                        fontWeight: FontWeight.w700,
+                        color: ExonColors.textMuted,
                       ),
-                      const SizedBox(height: 18),
-                      Expanded(
-                        child: Row(
+                    ),
+                  ),
+                  for (final ControllerSlot s in slots.where(
+                      (ControllerSlot x) =>
+                          x.kind == ControllerSlotKind.gamepad))
+                    _slotCard(s, s.id == slot.id),
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(4, 14, 4, 8),
+                    child: Text(
+                      'TV KUMANDALARI (1-2)',
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        letterSpacing: 1.4,
+                        fontWeight: FontWeight.w700,
+                        color: ExonColors.textMuted,
+                      ),
+                    ),
+                  ),
+                  for (final ControllerSlot s in slots.where(
+                      (ControllerSlot x) =>
+                          x.kind == ControllerSlotKind.tvRemote))
+                    _slotCard(s, s.id == slot.id),
+                ],
+              ),
+            ),
+            // Sag: Mod Secimi + Canli Vektor Sema + Tus Esleme Listesi
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(32, 24, 32, 24),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      spacing: 10,
+                      runSpacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: <Widget>[
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: <Widget>[
-                            // Sol: Canli degisen vektor kontrolcu semasi
-                            Expanded(
-                              flex: 6,
-                              child: Container(
-                                padding: const EdgeInsets.all(20),
-                                decoration: BoxDecoration(
-                                  color: ExonColors.surface,
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(color: ExonColors.line),
-                                ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: <Widget>[
-                                    Row(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.spaceBetween,
-                                      children: <Widget>[
-                                        Text(
-                                          slot.mode ==
-                                                  ControllerLayoutMode
-                                                      .classicArcade
-                                              ? 'ATARI KOLU / ARCADE ŞEMASI'
-                                              : slot.mode ==
-                                                      ControllerLayoutMode
-                                                          .keyboardPc
-                                                  ? 'PC KLAVYE ŞEMASI (WASD + J/K/U/I)'
-                                                  : slot.mode ==
-                                                          ControllerLayoutMode
-                                                              .tvRemoteDpad
-                                                      ? 'TV KUMANDASI ŞEMASI'
-                                                      : 'MODERN GAMEPAD ŞEMASI',
-                                          style: const TextStyle(
-                                            fontSize: 11,
-                                            letterSpacing: 1.5,
-                                            fontWeight: FontWeight.w700,
-                                            color: ExonColors.textMuted,
-                                          ),
-                                        ),
-                                        ExonStatusPill(
-                                          label: _assigningBtnId != null
-                                              ? 'Tuş Bekleniyor'
-                                              : 'Canlı Test Hazır',
-                                          tone: _assigningBtnId != null
-                                              ? PillTone.accent
-                                              : PillTone.ok,
-                                        ),
-                                      ],
-                                    ),
-                                    Expanded(
-                                      child: CustomPaint(
-                                        size: Size.infinite,
-                                        painter: _ControllerDiagramPainter(
-                                          mode: slot.mode,
-                                          highlightedBtn:
-                                              _assigningBtnId ?? _lastHitBtnId,
-                                          isAssigning: _assigningBtnId != null,
-                                        ),
-                                      ),
-                                    ),
-                                    Container(
-                                      width: double.infinity,
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 14,
-                                        vertical: 10,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: ExonColors.bg1,
-                                        borderRadius: BorderRadius.circular(6),
-                                        border:
-                                            Border.all(color: ExonColors.line),
-                                      ),
-                                      child: Text(
-                                        _assigningBtnId != null
-                                            ? 'Yeni tuş bekleniyor — klavyeden atamak istediğiniz tuşa basın (İptal: Esc)'
-                                            : _lastHitKey != null
-                                                ? 'Algılanan tuş: $_lastHitKey -> $_lastHitBtnId (Değişiklikler otomatik kaydedilir ve emülatöre uygulanır)'
-                                                : 'Sağdaki listeden bir fonksiyona tıklayıp tuşa basın; değişiklikler anında emülatöre kaydedilir.',
-                                        style: const TextStyle(
-                                          fontSize: 12.5,
-                                          color: ExonColors.textSecondary,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
+                            Text(
+                              slot.name,
+                              style: const TextStyle(
+                                fontSize: 24,
+                                fontWeight: FontWeight.w800,
+                                color: ExonColors.textPrimary,
                               ),
                             ),
-                            const SizedBox(width: 18),
-                            // Sag: Secilen moda ozel tus esleme listesi
-                            Expanded(
-                              flex: 5,
-                              child: Container(
-                                decoration: BoxDecoration(
-                                  color: ExonColors.surface,
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(color: ExonColors.line),
-                                ),
-                                child: ListView.separated(
-                                  padding: const EdgeInsets.all(10),
-                                  itemCount: defs.length,
-                                  separatorBuilder: (_, __) =>
-                                      const SizedBox(height: 4),
-                                  itemBuilder: (BuildContext _, int i) {
-                                    final ControlButtonDef b = defs[i];
-                                    final String bound =
-                                        slot.bindings[b.id] ?? b.defaultKey;
-                                    final bool assigning =
-                                        _assigningBtnId == b.id;
-                                    final bool hit = _lastHitBtnId == b.id;
-                                    return InkWell(
-                                      onTap: () {
-                                        setState(() => _assigningBtnId = b.id);
-                                      },
-                                      borderRadius: BorderRadius.circular(6),
-                                      child: Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 10,
-                                          vertical: 9,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: assigning
-                                              ? ExonColors.accentSoft
-                                              : Colors.transparent,
-                                          borderRadius:
-                                              BorderRadius.circular(6),
-                                          border: Border.all(
-                                            color: assigning
-                                                ? ExonColors.accent
-                                                : Colors.transparent,
-                                          ),
-                                        ),
-                                        child: Row(
-                                          children: <Widget>[
-                                            Container(
-                                              width: 44,
-                                              height: 28,
-                                              alignment: Alignment.center,
-                                              decoration: BoxDecoration(
-                                                color: hit
-                                                    ? ExonColors.accent
-                                                    : ExonColors.bg1,
-                                                borderRadius:
-                                                    BorderRadius.circular(4),
-                                                border: Border.all(
-                                                  color: ExonColors.line2,
-                                                ),
-                                              ),
-                                              child: Text(
-                                                b.shortLabel,
-                                                style: const TextStyle(
-                                                  fontSize: 11,
-                                                  fontWeight: FontWeight.w800,
-                                                  color: ExonColors.textPrimary,
-                                                ),
-                                              ),
-                                            ),
-                                            const SizedBox(width: 12),
-                                            Expanded(
-                                              child: Text(
-                                                b.functionLabel,
-                                                style: const TextStyle(
-                                                  fontSize: 13,
-                                                  fontWeight: FontWeight.w600,
-                                                  color: ExonColors.textPrimary,
-                                                ),
-                                              ),
-                                            ),
-                                            Container(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                horizontal: 8,
-                                                vertical: 3,
-                                              ),
-                                              decoration: BoxDecoration(
-                                                color: ExonColors.bg1,
-                                                borderRadius:
-                                                    BorderRadius.circular(4),
-                                                border: Border.all(
-                                                  color: assigning
-                                                      ? ExonColors.warn
-                                                      : ExonColors.line2,
-                                                ),
-                                              ),
-                                              child: Text(
-                                                assigning
-                                                    ? 'Tuş Bekleniyor...'
-                                                    : bound,
-                                                style: TextStyle(
-                                                  fontFamily: 'monospace',
-                                                  fontSize: 11.5,
-                                                  color: assigning
-                                                      ? ExonColors.warn
-                                                      : ExonColors.accentText,
-                                                ),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    );
-                                  },
-                                ),
+                            Text(
+                              slot.deviceLabel,
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                color: ExonColors.textMuted,
                               ),
                             ),
                           ],
                         ),
+                        if (slot.kind == ControllerSlotKind.gamepad)
+                          Container(
+                            padding: const EdgeInsets.all(4),
+                            decoration: BoxDecoration(
+                              color: ExonColors.bg1,
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: ExonColors.line),
+                            ),
+                            child: Row(
+                              children: <Widget>[
+                                _modeSwitchBtn(
+                                  label: 'Modern Gamepad',
+                                  icon: Icons.sports_esports_outlined,
+                                  selected: slot.mode ==
+                                      ControllerLayoutMode.modernGamepad,
+                                  onTap: () {
+                                    setState(() => _assigningBtnId = null);
+                                    widget.controllerService.setSlotMode(
+                                      slot.id,
+                                      ControllerLayoutMode.modernGamepad,
+                                    );
+                                  },
+                                ),
+                                const SizedBox(width: 4),
+                                _modeSwitchBtn(
+                                  label: 'Atari Kolu (Arcade)',
+                                  icon: Icons.gamepad_outlined,
+                                  selected: slot.mode ==
+                                      ControllerLayoutMode.classicArcade,
+                                  onTap: () {
+                                    setState(() => _assigningBtnId = null);
+                                    widget.controllerService.setSlotMode(
+                                      slot.id,
+                                      ControllerLayoutMode.classicArcade,
+                                    );
+                                  },
+                                ),
+                                const SizedBox(width: 4),
+                                _modeSwitchBtn(
+                                  label: 'Klavye (PC)',
+                                  icon: Icons.keyboard_outlined,
+                                  selected: slot.mode ==
+                                      ControllerLayoutMode.keyboardPc,
+                                  onTap: () {
+                                    setState(() => _assigningBtnId = null);
+                                    widget.controllerService.setSlotMode(
+                                      slot.id,
+                                      ControllerLayoutMode.keyboardPc,
+                                    );
+                                  },
+                                ),
+                              ],
+                            ),
+                          )
+                        else
+                          const ExonStatusPill(
+                            label: 'TV Kumandası (D-Pad) Modu',
+                            tone: PillTone.accent,
+                          ),
+                        const SizedBox(width: 10),
+                        OutlinedButton.icon(
+                          onPressed: () {
+                            setState(() => _assigningBtnId = null);
+                            widget.controllerService.resetSlotDefaults(slot.id);
+                          },
+                          icon: const Icon(Icons.restart_alt, size: 16),
+                          label: const Text('Sıfırla'),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 18),
+                    Expanded(
+                      child: Row(
+                        children: <Widget>[
+                          // Sol: Canli degisen vektor kontrolcu semasi
+                          Expanded(
+                            flex: 6,
+                            child: Container(
+                              padding: const EdgeInsets.all(20),
+                              decoration: BoxDecoration(
+                                color: ExonColors.surface,
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(color: ExonColors.line),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: <Widget>[
+                                  Wrap(
+                                    alignment: WrapAlignment.spaceBetween,
+                                    runSpacing: 6,
+                                    children: <Widget>[
+                                      Text(
+                                        slot.mode ==
+                                                ControllerLayoutMode
+                                                    .classicArcade
+                                            ? 'ATARI KOLU / ARCADE ŞEMASI'
+                                            : slot.mode ==
+                                                    ControllerLayoutMode
+                                                        .keyboardPc
+                                                ? 'PC KLAVYE ŞEMASI (WASD + J/K/U/I)'
+                                                : slot.mode ==
+                                                        ControllerLayoutMode
+                                                            .tvRemoteDpad
+                                                    ? 'TV KUMANDASI ŞEMASI'
+                                                    : 'MODERN GAMEPAD ŞEMASI',
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          letterSpacing: 1.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: ExonColors.textMuted,
+                                        ),
+                                      ),
+                                      ExonStatusPill(
+                                        label: _assigningBtnId != null
+                                            ? 'Tuş Bekleniyor'
+                                            : 'Canlı Test Hazır',
+                                        tone: _assigningBtnId != null
+                                            ? PillTone.accent
+                                            : PillTone.ok,
+                                      ),
+                                    ],
+                                  ),
+                                  Expanded(
+                                    child: _diagram(slot),
+                                  ),
+                                  Container(
+                                    width: double.infinity,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 14,
+                                      vertical: 10,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: ExonColors.bg1,
+                                      borderRadius: BorderRadius.circular(6),
+                                      border:
+                                          Border.all(color: ExonColors.line),
+                                    ),
+                                    child: Text(
+                                      _assigningBtnId != null
+                                          ? 'Yeni tuş bekleniyor — klavyeden atamak istediğiniz tuşa basın (İptal: Esc)'
+                                          : _lastHitKey != null
+                                              ? 'Algılanan tuş: $_lastHitKey -> $_lastHitBtnId (Değişiklikler otomatik kaydedilir ve emülatöre uygulanır)'
+                                              : 'Sağdaki listeden bir fonksiyona tıklayıp tuşa basın; değişiklikler anında emülatöre kaydedilir.',
+                                      style: const TextStyle(
+                                        fontSize: 12.5,
+                                        color: ExonColors.textSecondary,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 18),
+                          // Sag: Secilen moda ozel tus esleme listesi
+                          Expanded(
+                            flex: 5,
+                            child: Container(
+                              decoration: BoxDecoration(
+                                color: ExonColors.surface,
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(color: ExonColors.line),
+                              ),
+                              child: ListView.separated(
+                                padding: const EdgeInsets.all(10),
+                                itemCount: defs.length,
+                                separatorBuilder: (_, __) =>
+                                    const SizedBox(height: 4),
+                                itemBuilder: (BuildContext _, int i) {
+                                  final ControlButtonDef b = defs[i];
+                                  final String bound =
+                                      slot.bindings[b.id] ?? b.defaultKey;
+                                  final bool assigning =
+                                      _assigningBtnId == b.id;
+                                  final bool hit = _lastHitBtnId == b.id;
+                                  return InkWell(
+                                    onTap: () {
+                                      setState(() => _assigningBtnId = b.id);
+                                    },
+                                    borderRadius: BorderRadius.circular(6),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 9,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: assigning
+                                            ? ExonColors.accentSoft
+                                            : Colors.transparent,
+                                        borderRadius: BorderRadius.circular(6),
+                                        border: Border.all(
+                                          color: assigning
+                                              ? ExonColors.accent
+                                              : Colors.transparent,
+                                        ),
+                                      ),
+                                      child: Row(
+                                        children: <Widget>[
+                                          Container(
+                                            width: 44,
+                                            height: 28,
+                                            alignment: Alignment.center,
+                                            decoration: BoxDecoration(
+                                              color: hit
+                                                  ? ExonColors.accent
+                                                  : ExonColors.bg1,
+                                              borderRadius:
+                                                  BorderRadius.circular(4),
+                                              border: Border.all(
+                                                color: ExonColors.line2,
+                                              ),
+                                            ),
+                                            child: Text(
+                                              b.shortLabel,
+                                              style: const TextStyle(
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w800,
+                                                color: ExonColors.textPrimary,
+                                              ),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 12),
+                                          Expanded(
+                                            child: Text(
+                                              b.functionLabel,
+                                              style: const TextStyle(
+                                                fontSize: 13,
+                                                fontWeight: FontWeight.w600,
+                                                color: ExonColors.textPrimary,
+                                              ),
+                                            ),
+                                          ),
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 8,
+                                              vertical: 3,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: ExonColors.bg1,
+                                              borderRadius:
+                                                  BorderRadius.circular(4),
+                                              border: Border.all(
+                                                color: assigning
+                                                    ? ExonColors.warn
+                                                    : ExonColors.line2,
+                                              ),
+                                            ),
+                                            child: Text(
+                                              assigning
+                                                  ? 'Tuş Bekleniyor...'
+                                                  : bound,
+                                              style: TextStyle(
+                                                fontFamily: 'monospace',
+                                                fontSize: 11.5,
+                                                color: assigning
+                                                    ? ExonColors.warn
+                                                    : ExonColors.accentText,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
-            ],
+            ),
+          ],
         );
       },
     );
@@ -564,6 +614,27 @@ class _ControllersViewState extends State<ControllersView> {
     );
   }
 
+  Widget _diagram(ControllerSlot slot) {
+    final hit = _assigningBtnId ?? _lastHitBtnId;
+    if (slot.mode == ControllerLayoutMode.keyboardPc) {
+      return FittedBox(
+          child: CustomPaint(
+              size: const Size(480, 240),
+              painter: _ControllerDiagramPainter(
+                  mode: slot.mode,
+                  highlightedBtn: hit,
+                  isAssigning: _assigningBtnId != null)));
+    }
+    final name = switch (slot.mode) {
+      ControllerLayoutMode.classicArcade => 'arcade',
+      ControllerLayoutMode.tvRemoteDpad => 'remote',
+      _ => 'modern',
+    };
+    return SvgPicture.asset('assets/controllers/$name.svg',
+        colorMapper:
+            hit == null ? null : _ButtonColor(hit, _assigningBtnId != null));
+  }
+
   Widget _modeSwitchBtn({
     required String label,
     required IconData icon,
@@ -587,7 +658,8 @@ class _ControllersViewState extends State<ControllersView> {
             Icon(
               icon,
               size: 16,
-              color: selected ? ExonColors.accentText : ExonColors.textSecondary,
+              color:
+                  selected ? ExonColors.accentText : ExonColors.textSecondary,
             ),
             const SizedBox(width: 8),
             Text(
@@ -595,8 +667,9 @@ class _ControllersViewState extends State<ControllersView> {
               style: TextStyle(
                 fontSize: 13,
                 fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                color:
-                    selected ? ExonColors.textPrimary : ExonColors.textSecondary,
+                color: selected
+                    ? ExonColors.textPrimary
+                    : ExonColors.textSecondary,
               ),
             ),
           ],
@@ -625,11 +698,6 @@ class _ControllerDiagramPainter extends CustomPainter {
       ..color = const Color(0xFF3A4250)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2;
-    final Paint detailPaint = Paint()
-      ..color = const Color(0xFF2E3540)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.5;
-
     final double cx = size.width / 2;
     final double cy = size.height / 2;
 
@@ -643,144 +711,84 @@ class _ControllerDiagramPainter extends CustomPainter {
       canvas.drawRRect(kb, borderPaint);
 
       // Sol W/A/S/D
-      _drawRectBtn(canvas, Rect.fromCenter(center: Offset(cx - 132, cy - 34), width: 40, height: 36), 'up', 'W');
-      _drawRectBtn(canvas, Rect.fromCenter(center: Offset(cx - 176, cy + 8), width: 40, height: 36), 'left', 'A');
-      _drawRectBtn(canvas, Rect.fromCenter(center: Offset(cx - 132, cy + 8), width: 40, height: 36), 'down', 'S');
-      _drawRectBtn(canvas, Rect.fromCenter(center: Offset(cx - 88, cy + 8), width: 40, height: 36), 'right', 'D');
+      _drawRectBtn(
+          canvas,
+          Rect.fromCenter(
+              center: Offset(cx - 132, cy - 34), width: 40, height: 36),
+          'up',
+          'W');
+      _drawRectBtn(
+          canvas,
+          Rect.fromCenter(
+              center: Offset(cx - 176, cy + 8), width: 40, height: 36),
+          'left',
+          'A');
+      _drawRectBtn(
+          canvas,
+          Rect.fromCenter(
+              center: Offset(cx - 132, cy + 8), width: 40, height: 36),
+          'down',
+          'S');
+      _drawRectBtn(
+          canvas,
+          Rect.fromCenter(
+              center: Offset(cx - 88, cy + 8), width: 40, height: 36),
+          'right',
+          'D');
 
       // Sag aksiyon tuslari (U/I/O/P ve J/K)
-      _drawRectBtn(canvas, Rect.fromCenter(center: Offset(cx + 42, cy - 34), width: 40, height: 36), 'x', 'U');
-      _drawRectBtn(canvas, Rect.fromCenter(center: Offset(cx + 86, cy - 34), width: 40, height: 36), 'y', 'I');
-      _drawRectBtn(canvas, Rect.fromCenter(center: Offset(cx + 130, cy - 34), width: 40, height: 36), 'l1', 'O');
-      _drawRectBtn(canvas, Rect.fromCenter(center: Offset(cx + 174, cy - 34), width: 40, height: 36), 'r1', 'P');
-      _drawRectBtn(canvas, Rect.fromCenter(center: Offset(cx + 58, cy + 8), width: 40, height: 36), 'a', 'J');
-      _drawRectBtn(canvas, Rect.fromCenter(center: Offset(cx + 102, cy + 8), width: 40, height: 36), 'b', 'K');
+      _drawRectBtn(
+          canvas,
+          Rect.fromCenter(
+              center: Offset(cx + 42, cy - 34), width: 40, height: 36),
+          'x',
+          'U');
+      _drawRectBtn(
+          canvas,
+          Rect.fromCenter(
+              center: Offset(cx + 86, cy - 34), width: 40, height: 36),
+          'y',
+          'I');
+      _drawRectBtn(
+          canvas,
+          Rect.fromCenter(
+              center: Offset(cx + 130, cy - 34), width: 40, height: 36),
+          'l1',
+          'O');
+      _drawRectBtn(
+          canvas,
+          Rect.fromCenter(
+              center: Offset(cx + 174, cy - 34), width: 40, height: 36),
+          'r1',
+          'P');
+      _drawRectBtn(
+          canvas,
+          Rect.fromCenter(
+              center: Offset(cx + 58, cy + 8), width: 40, height: 36),
+          'a',
+          'J');
+      _drawRectBtn(
+          canvas,
+          Rect.fromCenter(
+              center: Offset(cx + 102, cy + 8), width: 40, height: 36),
+          'b',
+          'K');
 
       // Alt Select / Start
-      _drawRectBtn(canvas, Rect.fromCenter(center: Offset(cx - 56, cy + 62), width: 92, height: 32), 'select', 'SHIFT');
-      _drawRectBtn(canvas, Rect.fromCenter(center: Offset(cx + 112, cy + 62), width: 108, height: 32), 'start', 'ENTER');
+      _drawRectBtn(
+          canvas,
+          Rect.fromCenter(
+              center: Offset(cx - 56, cy + 62), width: 92, height: 32),
+          'select',
+          'SHIFT');
+      _drawRectBtn(
+          canvas,
+          Rect.fromCenter(
+              center: Offset(cx + 112, cy + 62), width: 108, height: 32),
+          'start',
+          'ENTER');
       return;
     }
-
-    if (mode == ControllerLayoutMode.tvRemoteDpad) {
-      final RRect remote = RRect.fromRectAndRadius(
-        Rect.fromCenter(center: Offset(cx, cy), width: 112, height: 270),
-        const Radius.circular(32),
-      );
-      canvas.drawRRect(remote, bodyPaint);
-      canvas.drawRRect(remote, borderPaint);
-      canvas.drawCircle(Offset(cx, cy - 52), 46, detailPaint);
-      _drawCircleBtn(canvas, Offset(cx, cy - 52), 20, 'ok', 'OK');
-      _drawCircleBtn(canvas, Offset(cx, cy - 90), 13, 'up', 'U');
-      _drawCircleBtn(canvas, Offset(cx, cy - 14), 13, 'down', 'D');
-      _drawCircleBtn(canvas, Offset(cx - 38, cy - 52), 13, 'left', 'L');
-      _drawCircleBtn(canvas, Offset(cx + 38, cy - 52), 13, 'right', 'R');
-      _drawCircleBtn(canvas, Offset(cx - 24, cy + 36), 15, 'back', 'GERI');
-      _drawCircleBtn(canvas, Offset(cx + 24, cy + 36), 15, 'start', 'OYN');
-      return;
-    }
-
-    if (mode == ControllerLayoutMode.classicArcade) {
-      // Gercek Atari / Arcade kontrol paneli: Sol Joystick + 6 buyuk kavisli tus + Jeton/1P Start
-      final RRect panel = RRect.fromRectAndRadius(
-        Rect.fromCenter(center: Offset(cx, cy), width: 420, height: 220),
-        const Radius.circular(14),
-      );
-      canvas.drawRRect(panel, bodyPaint);
-      canvas.drawRRect(panel, borderPaint);
-
-      // Sol Joystick kapisi + 4 yon + top baslik
-      final Offset joy = Offset(cx - 128, cy + 6);
-      canvas.drawCircle(joy, 60, detailPaint);
-      _drawCircleBtn(canvas, joy.translate(0, -44), 14, 'up', 'U');
-      _drawCircleBtn(canvas, joy.translate(0, 44), 14, 'down', 'D');
-      _drawCircleBtn(canvas, joy.translate(-44, 0), 14, 'left', 'L');
-      _drawCircleBtn(canvas, joy.translate(44, 0), 14, 'right', 'R');
-      canvas.drawCircle(joy, 22, Paint()..color = const Color(0xFF2A303A));
-      canvas.drawCircle(
-        joy,
-        22,
-        Paint()
-          ..color = ExonColors.accent
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2,
-      );
-
-      // Orta: 6 kavisli arcade aksiyon tusu
-      _drawCircleBtn(canvas, Offset(cx - 18, cy - 16), 20, 'b1', '1');
-      _drawCircleBtn(canvas, Offset(cx + 34, cy - 28), 20, 'b2', '2');
-      _drawCircleBtn(canvas, Offset(cx + 86, cy - 28), 20, 'b3', '3');
-      _drawCircleBtn(canvas, Offset(cx - 18, cy + 40), 20, 'b4', '4');
-      _drawCircleBtn(canvas, Offset(cx + 34, cy + 28), 20, 'b5', '5');
-      _drawCircleBtn(canvas, Offset(cx + 86, cy + 28), 20, 'b6', '6');
-
-      // Sag: Jeton & 1P Start
-      _drawRectBtn(canvas, Rect.fromCenter(center: Offset(cx + 160, cy - 30), width: 62, height: 26), 'coin', 'COIN');
-      _drawRectBtn(canvas, Rect.fromCenter(center: Offset(cx + 160, cy + 12), width: 62, height: 26), 'start', '1P');
-      return;
-    }
-
-    // Modern Gamepad semasi (L1/R1, D-Pad, SEL/STA, A/B/X/Y)
-    _drawRectBtn(canvas, Rect.fromCenter(center: Offset(cx - 110, cy - 102), width: 88, height: 20), 'l1', 'L1');
-    _drawRectBtn(canvas, Rect.fromCenter(center: Offset(cx + 110, cy - 102), width: 88, height: 20), 'r1', 'R1');
-
-    final RRect shell = RRect.fromRectAndRadius(
-      Rect.fromCenter(center: Offset(cx, cy), width: 380, height: 186),
-      const Radius.circular(56),
-    );
-    canvas.drawRRect(shell, bodyPaint);
-    canvas.drawRRect(shell, borderPaint);
-
-    final Offset dpad = Offset(cx - 106, cy + 4);
-    canvas.drawCircle(dpad, 44, detailPaint);
-    _drawCircleBtn(canvas, dpad.translate(0, -28), 14, 'up', 'U');
-    _drawCircleBtn(canvas, dpad.translate(0, 28), 14, 'down', 'D');
-    _drawCircleBtn(canvas, dpad.translate(-28, 0), 14, 'left', 'L');
-    _drawCircleBtn(canvas, dpad.translate(28, 0), 14, 'right', 'R');
-
-    _drawRectBtn(canvas, Rect.fromCenter(center: Offset(cx - 28, cy - 8), width: 42, height: 18), 'select', 'SEL');
-    _drawRectBtn(canvas, Rect.fromCenter(center: Offset(cx + 28, cy - 8), width: 42, height: 18), 'start', 'STA');
-
-    final Offset face = Offset(cx + 106, cy + 4);
-    canvas.drawCircle(face, 46, detailPaint);
-    _drawCircleBtn(canvas, face.translate(0, -30), 15, 'y', 'Y');
-    _drawCircleBtn(canvas, face.translate(0, 30), 15, 'a', 'A');
-    _drawCircleBtn(canvas, face.translate(-30, 0), 15, 'x', 'X');
-    _drawCircleBtn(canvas, face.translate(30, 0), 15, 'b', 'B');
-  }
-
-  void _drawCircleBtn(
-    Canvas canvas,
-    Offset center,
-    double r,
-    String id,
-    String label,
-  ) {
-    final bool active = highlightedBtn == id;
-    if (active && isAssigning) {
-      canvas.drawCircle(
-        center,
-        r + 6,
-        Paint()
-          ..color = ExonColors.accentRing
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 3,
-      );
-    }
-    canvas.drawCircle(
-      center,
-      r,
-      Paint()..color = active ? ExonColors.accent : ExonColors.surface2,
-    );
-    canvas.drawCircle(
-      center,
-      r,
-      Paint()
-        ..color = active ? ExonColors.accentText : const Color(0xFF4A5363)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = active ? 2.2 : 1.5,
-    );
-    _paintText(canvas, center, label, active ? Colors.white : ExonColors.textSecondary);
   }
 
   void _drawRectBtn(Canvas canvas, Rect rect, String id, String label) {
@@ -797,7 +805,8 @@ class _ControllerDiagramPainter extends CustomPainter {
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.5,
     );
-    _paintText(canvas, rect.center, label, active ? Colors.white : ExonColors.textSecondary);
+    _paintText(canvas, rect.center, label,
+        active ? Colors.white : ExonColors.textSecondary);
   }
 
   void _paintText(Canvas canvas, Offset center, String text, Color color) {
@@ -821,4 +830,31 @@ class _ControllerDiagramPainter extends CustomPainter {
         oldDelegate.highlightedBtn != highlightedBtn ||
         oldDelegate.isAssigning != isAssigning;
   }
+}
+
+class _ButtonColor extends ColorMapper {
+  const _ButtonColor(this.button, this.assigning);
+  final String button;
+  final bool assigning;
+
+  @override
+  Color substitute(
+      String? id, String elementName, String attributeName, Color color) {
+    if (id == 'lbl-$button') return Colors.white;
+    if (id == 'shape-$button') {
+      if (attributeName == 'stroke') return ExonColors.accentText;
+      if (attributeName == 'fill') {
+        return assigning ? const Color(0xff1e2a3f) : ExonColors.accent;
+      }
+    }
+    return color;
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is _ButtonColor &&
+      other.button == button &&
+      other.assigning == assigning;
+  @override
+  int get hashCode => Object.hash(button, assigning);
 }

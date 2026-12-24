@@ -70,12 +70,14 @@ class _GamesHomeViewState extends State<GamesHomeView> {
         final UserProfile? profile = widget.profileService.activeProfile;
         final int accountSec =
             widget.profileService.playSecondsForActiveProfile(heroGame.id);
-        final int totalSec =
-            widget.profileService.totalPlaySecondsAcrossAllProfiles(heroGame.id);
+        final int totalSec = widget.profileService
+            .totalPlaySecondsAcrossAllProfiles(heroGame.id);
         final bool isFav = profile?.gameStats[heroGame.id]?.isFavorite == true;
 
         final List<_HomeRow> rows = _buildRows(all, profile);
 
+        final compact = MediaQuery.sizeOf(context).width < 700;
+        final inset = compact ? 16.0 : 48.0;
         return Stack(
           fit: StackFit.expand,
           children: <Widget>[
@@ -87,153 +89,162 @@ class _GamesHomeViewState extends State<GamesHomeView> {
                 game: heroGame,
               ),
             ),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
+            CustomScrollView(
+              slivers: [
                 // Ust Hero bilgi alani (mockup #hero-info ile birebir)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(48, 32, 48, 16),
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 720),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 6,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: <Widget>[
-                            ExonBadge(label: spec.shortLabel),
-                            ExonBadge(
-                              label: '${heroGame.genre} • ${heroGame.year}',
-                              soft: true,
-                            ),
-                            FutureBuilder<bool>(
-                              future: widget.coreManager
-                                  .isCoreInstalled(heroGame.platform),
-                              builder: (BuildContext _, AsyncSnapshot<bool> s) {
-                                final bool ready = s.data ?? false;
-                                return ExonStatusPill(
-                                  label: ready
-                                      ? 'Çekirdek Hazır'
-                                      : 'Otomatik İndirilecek',
-                                  tone: ready ? PillTone.ok : PillTone.warn,
-                                );
-                              },
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 14),
-                        Text(
-                          heroGame.title,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 44,
-                            height: 1.04,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -0.9,
-                            color: ExonColors.textPrimary,
+                SliverToBoxAdapter(
+                    child: ExonEntrance(
+                  key: ValueKey(heroGame.id),
+                  duration: const Duration(milliseconds: 450),
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(
+                        inset, compact ? 16 : 36, inset, compact ? 12 : 20),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 720),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: <Widget>[
+                              ExonBadge(label: spec.shortLabel),
+                              ExonBadge(
+                                label: '${heroGame.genre} • ${heroGame.year}',
+                                soft: true,
+                              ),
+                              FutureBuilder<bool>(
+                                future: widget.coreManager
+                                    .isCoreInstalled(heroGame.platform),
+                                builder:
+                                    (BuildContext _, AsyncSnapshot<bool> s) {
+                                  final bool ready = s.data ?? false;
+                                  return ExonStatusPill(
+                                    label: ready
+                                        ? 'Çekirdek Hazır'
+                                        : 'Otomatik İndirilecek',
+                                    tone: ready ? PillTone.ok : PillTone.warn,
+                                  );
+                                },
+                              ),
+                            ],
                           ),
-                        ),
-                        const SizedBox(height: 12),
-                        Wrap(
-                          spacing: 20,
-                          runSpacing: 6,
-                          children: <Widget>[
-                            _HeroMetaItem(
-                              icon: Icons.schedule,
-                              text: 'Bu Hesap: ${formatPlayDuration(accountSec)}',
+                          const SizedBox(height: 14),
+                          Text(
+                            heroGame.title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: compact ? 32 : 48,
+                              height: 1.04,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -0.9,
+                              color: ExonColors.textPrimary,
                             ),
-                            _HeroMetaItem(
-                              icon: Icons.sports_esports,
-                              text: 'Toplam: ${formatPlayDuration(totalSec)}',
-                            ),
-                            _HeroMetaItem(
-                              icon: Icons.folder_outlined,
-                              text: '/roms/${spec.dirName}/',
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          heroGame.descriptionForLocale(widget.languageCode),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 14.5,
-                            height: 1.5,
-                            color: ExonColors.textSecondary,
                           ),
-                        ),
-                        const SizedBox(height: 20),
-                        Wrap(
-                          spacing: 10,
-                          runSpacing: 10,
-                          children: <Widget>[
-                            if (heroGame.isInstalled)
-                              ElevatedButton.icon(
-                                onPressed: () => widget.onLaunchGame(heroGame),
-                                icon: const Icon(Icons.play_arrow, size: 20),
-                                label: const Text('Oyna'),
-                              )
-                            else if (dl != null &&
-                                dl.status != DownloadStatus.completed &&
-                                dl.status != DownloadStatus.failed)
-                              OutlinedButton.icon(
-                                onPressed: widget.onOpenDownloads,
+                          const SizedBox(height: 12),
+                          Wrap(
+                            spacing: 20,
+                            runSpacing: 6,
+                            children: <Widget>[
+                              _HeroMetaItem(
+                                icon: Icons.schedule,
+                                text:
+                                    'Bu Hesap: ${formatPlayDuration(accountSec)}',
+                              ),
+                              _HeroMetaItem(
+                                icon: Icons.sports_esports,
+                                text: 'Toplam: ${formatPlayDuration(totalSec)}',
+                              ),
+                              _HeroMetaItem(
+                                icon: Icons.folder_outlined,
+                                text: '/roms/${spec.dirName}/',
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            heroGame.descriptionForLocale(widget.languageCode),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 14.5,
+                              height: 1.5,
+                              color: ExonColors.textSecondary,
+                            ),
+                          ),
+                          const SizedBox(height: 20),
+                          Wrap(
+                            spacing: 10,
+                            runSpacing: 10,
+                            children: <Widget>[
+                              if (heroGame.isInstalled)
+                                ElevatedButton.icon(
+                                  onPressed: () =>
+                                      widget.onLaunchGame(heroGame),
+                                  icon: const Icon(Icons.play_arrow, size: 20),
+                                  label: const Text('Oyna'),
+                                )
+                              else if (dl != null &&
+                                  dl.status != DownloadStatus.completed &&
+                                  dl.status != DownloadStatus.failed)
+                                OutlinedButton.icon(
+                                  onPressed: widget.onOpenDownloads,
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: ExonColors.warn,
+                                    side: const BorderSide(
+                                        color: ExonColors.warn),
+                                  ),
+                                  icon: const Icon(Icons.downloading, size: 18),
+                                  label: Text(
+                                    'İndiriliyor (%${(dl.progress * 100).round()})',
+                                  ),
+                                )
+                              else
+                                ElevatedButton.icon(
+                                  onPressed: heroGame.isDownloadable
+                                      ? () => widget.downloadManager
+                                          .enqueueGame(heroGame)
+                                      : null,
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: ExonColors.textPrimary,
+                                    foregroundColor: ExonColors.bg0,
+                                  ),
+                                  icon: const Icon(Icons.download, size: 18),
+                                  label: const Text('Yükle'),
+                                ),
+                              OutlinedButton(
+                                onPressed: () => widget.profileService
+                                    .toggleFavorite(heroGame.id),
                                 style: OutlinedButton.styleFrom(
-                                  foregroundColor: ExonColors.warn,
-                                  side: const BorderSide(color: ExonColors.warn),
+                                  foregroundColor: isFav
+                                      ? ExonColors.warn
+                                      : ExonColors.textPrimary,
                                 ),
-                                icon: const Icon(Icons.downloading, size: 18),
-                                label: Text(
-                                  'İndiriliyor (%${(dl.progress * 100).round()})',
+                                child: Icon(
+                                  isFav ? Icons.star : Icons.star_border,
+                                  size: 20,
                                 ),
-                              )
-                            else
-                              ElevatedButton.icon(
-                                onPressed: heroGame.isDownloadable
-                                    ? () => widget.downloadManager
-                                        .enqueueGame(heroGame)
-                                    : null,
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: ExonColors.textPrimary,
-                                  foregroundColor: ExonColors.bg0,
-                                ),
-                                icon: const Icon(Icons.download, size: 18),
-                                label: const Text('Yükle'),
                               ),
-                            OutlinedButton(
-                              onPressed: () => widget.profileService
-                                  .toggleFavorite(heroGame.id),
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: isFav
-                                    ? ExonColors.warn
-                                    : ExonColors.textPrimary,
+                              TextButton.icon(
+                                onPressed: () =>
+                                    widget.onOpenInLibrary(heroGame.id),
+                                icon: const Icon(Icons.library_books_outlined,
+                                    size: 18),
+                                label: const Text('Kütüphanede Göster'),
                               ),
-                              child: Icon(
-                                isFav ? Icons.star : Icons.star_border,
-                                size: 20,
-                              ),
-                            ),
-                            TextButton.icon(
-                              onPressed: () =>
-                                  widget.onOpenInLibrary(heroGame.id),
-                              icon: const Icon(Icons.library_books_outlined,
-                                  size: 18),
-                              label: const Text('Kütüphanede Göster'),
-                            ),
-                          ],
-                        ),
-                      ],
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                ),
+                )),
                 // Yatay koleksiyon seritleri (mockup .rows / .row-track)
-                Expanded(
-                  child: ListView.builder(
-                    padding: const EdgeInsets.only(bottom: 24),
+                SliverPadding(
+                  padding: const EdgeInsets.only(bottom: 24),
+                  sliver: SliverList.builder(
                     itemCount: rows.length,
                     itemBuilder: (BuildContext context, int rIdx) {
                       final _HomeRow row = rows[rIdx];
@@ -241,8 +252,8 @@ class _GamesHomeViewState extends State<GamesHomeView> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: <Widget>[
                           Padding(
-                            padding: const EdgeInsets.fromLTRB(48, 8, 48, 0),
-                            child: Row(
+                            padding: EdgeInsets.fromLTRB(inset, 6, inset, 0),
+                            child: Wrap(crossAxisAlignment: WrapCrossAlignment.center,
                               children: <Widget>[
                                 Text(
                                   row.title,
@@ -264,13 +275,13 @@ class _GamesHomeViewState extends State<GamesHomeView> {
                             ),
                           ),
                           SizedBox(
-                            height: 248,
+                            height: 274,
                             child: ListView.separated(
                               scrollDirection: Axis.horizontal,
-                              padding: const EdgeInsets.fromLTRB(48, 14, 48, 18),
-                              itemCount: row.games.length > 40
-                                  ? 40
-                                  : row.games.length,
+                              padding:
+                                  EdgeInsets.fromLTRB(inset, 16, inset, 24),
+                              itemCount:
+                                  row.games.length > 40 ? 40 : row.games.length,
                               separatorBuilder: (_, __) =>
                                   const SizedBox(width: 16),
                               itemBuilder: (BuildContext context, int i) {
@@ -420,7 +431,7 @@ class _GamePosterCardState extends State<_GamePosterCard> {
           duration: const Duration(milliseconds: 180),
           curve: Curves.easeOutCubic,
           child: SizedBox(
-            width: 152,
+            width: 156,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
@@ -456,73 +467,73 @@ class _GamePosterCardState extends State<_GamePosterCard> {
                               ),
                             ],
                     ),
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: <Widget>[
-                          ExonGameCover(game: widget.game),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: <Widget>[
+                        ExonGameCover(game: widget.game),
+                        Positioned(
+                          top: 7,
+                          right: 7,
+                          child: Container(
+                            width: 24,
+                            height: 24,
+                            decoration: BoxDecoration(
+                              color: const Color(0xCC0D0F12),
+                              borderRadius: BorderRadius.circular(4),
+                              border: Border.all(color: ExonColors.line2),
+                            ),
+                            child: Icon(
+                              widget.game.isInstalled
+                                  ? Icons.check
+                                  : Icons.download,
+                              size: 13,
+                              color: widget.game.isInstalled
+                                  ? ExonColors.ok
+                                  : widget.downloadTask != null
+                                      ? ExonColors.warn
+                                      : ExonColors.textSecondary,
+                            ),
+                          ),
+                        ),
+                        if (widget.downloadTask != null &&
+                            widget.downloadTask!.status !=
+                                DownloadStatus.completed)
                           Positioned(
-                            top: 7,
-                            right: 7,
-                            child: Container(
-                              width: 24,
-                              height: 24,
-                              decoration: BoxDecoration(
-                                color: const Color(0xCC0D0F12),
-                                borderRadius: BorderRadius.circular(4),
-                                border: Border.all(color: ExonColors.line2),
-                              ),
-                              child: Icon(
-                                widget.game.isInstalled
-                                    ? Icons.check
-                                    : Icons.download,
-                                size: 13,
-                                color: widget.game.isInstalled
-                                    ? ExonColors.ok
-                                    : widget.downloadTask != null
-                                        ? ExonColors.warn
-                                        : ExonColors.textSecondary,
+                            left: 8,
+                            right: 8,
+                            bottom: 8,
+                            child: LinearProgressIndicator(
+                              value: widget.downloadTask!.progress,
+                              minHeight: 4,
+                              backgroundColor: ExonColors.line,
+                              valueColor: const AlwaysStoppedAnimation<Color>(
+                                ExonColors.warn,
                               ),
                             ),
                           ),
-                          if (widget.downloadTask != null &&
-                              widget.downloadTask!.status !=
-                                  DownloadStatus.completed)
-                            Positioned(
-                              left: 8,
-                              right: 8,
-                              bottom: 8,
-                              child: LinearProgressIndicator(
-                                value: widget.downloadTask!.progress,
-                                minHeight: 4,
-                                backgroundColor: ExonColors.line,
-                                valueColor: const AlwaysStoppedAnimation<Color>(
-                                  ExonColors.warn,
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
+                      ],
                     ),
                   ),
-                  const SizedBox(height: 8),
-                  Text(
-                    widget.game.title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 12,
-                      height: 1.25,
-                      fontWeight: active ? FontWeight.w600 : FontWeight.w500,
-                      color: active
-                          ? ExonColors.textPrimary
-                          : ExonColors.textSecondary,
-                    ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  widget.game.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    height: 1.25,
+                    fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                    color: active
+                        ? ExonColors.textPrimary
+                        : ExonColors.textSecondary,
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ),
+      ),
     );
   }
 }

@@ -18,7 +18,7 @@ import 'services/store_catalog_service.dart';
 import 'services/update_service.dart';
 import 'ui/app_shell.dart';
 
-const String kAppVersion = '0.1.7';
+const String kAppVersion = '0.1.8';
 const String kGithubOwner = String.fromEnvironment(
   'EXON_GH_OWNER',
   defaultValue: 'mertahmet41',
@@ -68,7 +68,7 @@ Future<void> main() async {
           )
               .then((GameMediaCache? cache) {
             if (cache != null) {
-              catalogService.updateGameEntry(installed.copyWith(media: cache));
+              catalogService.updateGameMedia(installed.id, cache);
             }
           });
           break;

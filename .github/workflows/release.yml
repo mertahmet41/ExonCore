@@ -2,6 +2,7 @@ name: Release ExonCore
 
 on:
   push:
+    branches: [exon-release-018]
     tags:
       - 'v*.*.*'
   workflow_dispatch:
@@ -22,28 +23,12 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: '3.38.5'
       - name: Ensure Android runner scaffold, analyze and run tests
         run: |
-          flutter create --platforms=android --project-name exoncore --org dev.exoncore .
-          rm -rf android/app/src/main/kotlin/dev/exoncore/exoncore
-          rm -f test/widget_test.dart
           flutter pub get
           flutter analyze --no-fatal-infos
           flutter test
-      - name: Build Android arm64-v8a native libretro bridge (.so)
-        run: |
-          NDK_DIR=$(ls -d "$ANDROID_SDK_ROOT"/ndk/* 2>/dev/null | sort -V | tail -n 1 || true)
-          if [ -n "$NDK_DIR" ]; then
-            cmake -S native/libretro_bridge -B build/android_bridge \
-              -DCMAKE_TOOLCHAIN_FILE="$NDK_DIR/build/cmake/android.toolchain.cmake" \
-              -DANDROID_ABI=arm64-v8a \
-              -DANDROID_PLATFORM=android-24
-            cmake --build build/android_bridge --config Release
-            mkdir -p android/app/src/main/jniLibs/arm64-v8a
-            cp build/android_bridge/libexon_bridge.so android/app/src/main/jniLibs/arm64-v8a/
-          else
-            echo "Not: Android NDK bulunamadi, JNI bridge atlandi."
-          fi
       - name: Configure Android Release Keystore
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -77,17 +62,19 @@ jobs:
           fi
       - name: Build mobile flavor APK (signed)
         run: |
-          flutter build apk --release --flavor mobile \
+          flutter build apk --release --target-platform android-arm64 --flavor mobile \
             --dart-define=EXON_TARGET=mobile \
             --dart-define=EXON_GH_OWNER=${{ github.repository_owner }} \
             --dart-define=EXON_GH_REPO=${{ github.event.repository.name }}
+          unzip -l build/app/outputs/flutter-apk/app-mobile-release.apk lib/arm64-v8a/libexon_bridge.so
           cp build/app/outputs/flutter-apk/app-mobile-release.apk exoncore-mobile.apk
       - name: Build tv flavor APK (signed)
         run: |
-          flutter build apk --release --flavor tv \
+          flutter build apk --release --target-platform android-arm64 --flavor tv \
             --dart-define=EXON_TARGET=tv \
             --dart-define=EXON_GH_OWNER=${{ github.repository_owner }} \
             --dart-define=EXON_GH_REPO=${{ github.event.repository.name }}
+          unzip -l build/app/outputs/flutter-apk/app-tv-release.apk lib/arm64-v8a/libexon_bridge.so
           cp build/app/outputs/flutter-apk/app-tv-release.apk exoncore-tv.apk
       - uses: actions/upload-artifact@v4
         with:
@@ -104,6 +91,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: '3.38.5'
       - name: Build native C++ libretro bridge DLL and run 9/9 real core E2E test
         shell: pwsh
         run: |
@@ -137,13 +125,11 @@ jobs:
       - name: Ensure Windows runner scaffold and build release
         shell: pwsh
         run: |
-          flutter create --platforms=windows --project-name exoncore --org dev.exoncore .
           flutter pub get
           flutter build windows --release `
             --dart-define=EXON_TARGET=windows `
             --dart-define=EXON_GH_OWNER=${{ github.repository_owner }} `
             --dart-define=EXON_GH_REPO=${{ github.event.repository.name }}
-          Copy-Item build/exon_bridge/Release/exon_bridge.dll build/windows/x64/runner/Release/
       - name: Package Inno Setup Installer (exoncore-windows-setup.exe)
         shell: pwsh
         run: |
@@ -162,6 +148,7 @@ jobs:
           path: dist/exoncore-windows-setup.exe
 
   publish_release:
+    if: startsWith(github.ref, 'refs/tags/v')
     name: Generate SHA256SUMS and Publish GitHub Release
     needs: [build_android, build_windows]
     runs-on: ubuntu-latest
@@ -179,9 +166,9 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v0.1.7' }}
-          name: ExonCore ${{ github.ref_type == 'tag' && github.ref_name || 'v0.1.7' }}
-          body_path: docs/RELEASE_NOTES_v0.1.7.md
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v0.1.8' }}
+          name: ExonCore ${{ github.ref_type == 'tag' && github.ref_name || 'v0.1.8' }}
+          body_path: docs/RELEASE_NOTES_v0.1.8.md
           files: |
             dist/exoncore-windows-setup.exe
             dist/exoncore-mobile.apk

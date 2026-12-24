@@ -140,7 +140,8 @@ class _InGameOverlayState extends State<InGameOverlay> {
         if (await metaFile.exists()) {
           try {
             final Map<String, dynamic> j =
-                jsonDecode(await metaFile.readAsString()) as Map<String, dynamic>;
+                jsonDecode(await metaFile.readAsString())
+                    as Map<String, dynamic>;
             savedAt = DateTime.tryParse(j['savedAt'] as String? ?? '');
           } catch (_) {}
         }
@@ -259,7 +260,8 @@ class _InGameOverlayState extends State<InGameOverlay> {
                       controller: notationCtrl,
                       decoration: InputDecoration(
                         labelText: 'Tuş Dizisi (virgülle ayrılmış)',
-                        hintText: 'D, DR, R+Y  (Yönler: U/D/L/R/DR/DL, Tuşlar: A/B/X/Y/L1/R1)',
+                        hintText:
+                            'D, DR, R+Y  (Yönler: U/D/L/R/DR/DL, Tuşlar: A/B/X/Y/L1/R1)',
                         errorText: error,
                       ),
                     ),
@@ -277,7 +279,8 @@ class _InGameOverlayState extends State<InGameOverlay> {
                     final List<MacroStep> steps =
                         GameMacroService.parseNotation(notationCtrl.text);
                     if (name.isEmpty || steps.isEmpty) {
-                      setDlg(() => error = 'Geçerli bir ad ve tuş dizisi girin.');
+                      setDlg(
+                          () => error = 'Geçerli bir ad ve tuş dizisi girin.');
                       return;
                     }
                     await widget.macroService.addCustomMacro(
@@ -318,15 +321,14 @@ class _InGameOverlayState extends State<InGameOverlay> {
     }
     if (_quickMenuOpen || widget.launchError != null) return false;
 
-    final String lbl = key.keyLabel.isNotEmpty
-        ? key.keyLabel
-        : (key.debugName ?? '');
+    final String lbl =
+        key.keyLabel.isNotEmpty ? key.keyLabel : (key.debugName ?? '');
 
     // Makro kisayol tuslari (F1-F4 vb.)
     if (event is KeyDownEvent) {
-      for (final GameMacro m in widget.macroService.macrosForGame(widget.game)) {
-        if (m.hotkey != null &&
-            m.hotkey!.toLowerCase() == lbl.toLowerCase()) {
+      for (final GameMacro m
+          in widget.macroService.macrosForGame(widget.game)) {
+        if (m.hotkey != null && m.hotkey!.toLowerCase() == lbl.toLowerCase()) {
           _triggerMacro(m);
           return true;
         }
@@ -365,7 +367,7 @@ class _InGameOverlayState extends State<InGameOverlay> {
   }
 
   void _cycleAspect() {
-    final List<GameAspectRatio> vals = GameAspectRatio.values;
+    const List<GameAspectRatio> vals = GameAspectRatio.values;
     final int next =
         (vals.indexOf(widget.settingsService.settings.aspectRatio) + 1) %
             vals.length;
@@ -373,7 +375,7 @@ class _InGameOverlayState extends State<InGameOverlay> {
   }
 
   void _cycleFilter() {
-    final List<GameVideoFilter> vals = GameVideoFilter.values;
+    const List<GameVideoFilter> vals = GameVideoFilter.values;
     final int next =
         (vals.indexOf(widget.settingsService.settings.videoFilter) + 1) %
             vals.length;
@@ -475,9 +477,10 @@ class _InGameOverlayState extends State<InGameOverlay> {
         final AppSettings st = widget.settingsService.settings;
         final List<GameMacro> macros =
             widget.macroService.macrosForGame(widget.game);
-        final FilterQuality fq = st.videoFilter == GameVideoFilter.smoothBilinear
-            ? FilterQuality.medium
-            : FilterQuality.none;
+        final FilterQuality fq =
+            st.videoFilter == GameVideoFilter.smoothBilinear
+                ? FilterQuality.medium
+                : FilterQuality.none;
 
         final Widget videoSurface = _frameImage != null
             ? Stack(
@@ -552,7 +555,7 @@ class _InGameOverlayState extends State<InGameOverlay> {
                 Positioned.fill(
                   child: Opacity(
                     opacity: _touchOpacity,
-                    child: _MobileVirtualControls(
+                    child: MobileVirtualControls(
                       onButtonChange: (int buttonId, bool pressed) {
                         widget.ffiService.setButton(
                           port: 0,
@@ -567,7 +570,8 @@ class _InGameOverlayState extends State<InGameOverlay> {
                     ),
                   ),
                 ),
-              if (!_quickMenuOpen)
+              if (!_quickMenuOpen &&
+                  !widget.targetConfig.enableTouchVirtualControls)
                 Positioned(
                   top: 18,
                   right: 20,
@@ -576,7 +580,9 @@ class _InGameOverlayState extends State<InGameOverlay> {
                       setState(() => _quickMenuOpen = true);
                       _refreshSlots();
                     },
-                    child: const Text('Menü (Esc)'),
+                    child: Text(widget.targetConfig.target == ExonBuildTarget.tv
+                        ? 'Menü'
+                        : 'Menü (Esc)'),
                   ),
                 ),
               if (_toast != null)
@@ -601,11 +607,14 @@ class _InGameOverlayState extends State<InGameOverlay> {
                 ),
               if (_quickMenuOpen)
                 Positioned.fill(
-                  child: Container(
-                    color: Colors.black54,
-                    alignment: Alignment.centerLeft,
                     child: Container(
-                      width: 440,
+                  color: Colors.black54,
+                  alignment: Alignment.centerLeft,
+                  child: ExonEntrance(
+                    duration: const Duration(milliseconds: 250),
+                    from: const Offset(-30, 0),
+                    child: Container(
+                      width: 416,
                       padding: const EdgeInsets.all(24),
                       color: ExonColors.bg1,
                       child: SingleChildScrollView(
@@ -833,9 +842,8 @@ class _InGameOverlayState extends State<InGameOverlay> {
                                             size: 16,
                                             color: ExonColors.err,
                                           ),
-                                          onPressed: () =>
-                                              widget.macroService
-                                                  .deleteCustomMacro(
+                                          onPressed: () => widget.macroService
+                                              .deleteCustomMacro(
                                             profileId: widget.profileId,
                                             gameId: widget.game.id,
                                             macroId: m.id,
@@ -899,7 +907,7 @@ class _InGameOverlayState extends State<InGameOverlay> {
                       ),
                     ),
                   ),
-                ),
+                )),
             ],
           ),
         );
@@ -955,8 +963,9 @@ class _CrtScanlinesPainter extends CustomPainter {
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
-class _MobileVirtualControls extends StatelessWidget {
-  const _MobileVirtualControls({
+class MobileVirtualControls extends StatelessWidget {
+  const MobileVirtualControls({
+    super.key,
     required this.onButtonChange,
     required this.onOpenMenu,
   });
@@ -987,49 +996,43 @@ class _MobileVirtualControls extends StatelessWidget {
             Row(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: <Widget>[
-                SizedBox(
-                  width: 148,
-                  height: 148,
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: <Widget>[
-                      Align(
-                          alignment: Alignment.topCenter,
-                          child: _padBtn('UP', 4)),
-                      Align(
-                          alignment: Alignment.bottomCenter,
-                          child: _padBtn('DN', 5)),
-                      Align(
-                          alignment: Alignment.centerLeft,
-                          child: _padBtn('LT', 6)),
-                      Align(
-                          alignment: Alignment.centerRight,
-                          child: _padBtn('RT', 7)),
-                    ],
-                  ),
-                ),
+                Flexible(
+                    flex: 6,
+                    child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: _TouchStick(onButtonChange: onButtonChange))),
+                const SizedBox(width: 8),
                 const Spacer(),
-                SizedBox(
-                  width: 156,
-                  height: 156,
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: <Widget>[
-                      Align(
-                          alignment: Alignment.topCenter,
-                          child: _padBtn('Y', 9, circle: true)),
-                      Align(
-                          alignment: Alignment.bottomCenter,
-                          child: _padBtn('B', 0, circle: true)),
-                      Align(
-                          alignment: Alignment.centerLeft,
-                          child: _padBtn('X', 1, circle: true)),
-                      Align(
-                          alignment: Alignment.centerRight,
-                          child: _padBtn('A', 8, circle: true)),
-                    ],
-                  ),
-                ),
+                Column(mainAxisSize: MainAxisSize.min, children: [
+                  _padBtn('Start', 3),
+                  _padBtn('Select', 2),
+                ]),
+                const Spacer(),
+                Flexible(
+                    flex: 6,
+                    child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: SizedBox(
+                          width: 156,
+                          height: 156,
+                          child: Stack(
+                            alignment: Alignment.center,
+                            children: <Widget>[
+                              Align(
+                                  alignment: Alignment.topCenter,
+                                  child: _padBtn('Y', 1, circle: true)),
+                              Align(
+                                  alignment: Alignment.bottomCenter,
+                                  child: _padBtn('B', 0, circle: true)),
+                              Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: _padBtn('X', 9, circle: true)),
+                              Align(
+                                  alignment: Alignment.centerRight,
+                                  child: _padBtn('A', 8, circle: true)),
+                            ],
+                          ),
+                        ))),
               ],
             ),
           ],
@@ -1070,4 +1073,87 @@ class _MobileVirtualControls extends StatelessWidget {
       ),
     );
   }
+}
+
+class _TouchStick extends StatefulWidget {
+  const _TouchStick({required this.onButtonChange});
+  final void Function(int, bool) onButtonChange;
+  @override
+  State<_TouchStick> createState() => _TouchStickState();
+}
+
+class _TouchStickState extends State<_TouchStick> {
+  Offset position = Offset.zero;
+  Set<int> held = {};
+  int? pointer;
+
+  void move(Offset delta) {
+    final offset = delta.distance > 48 ? delta * (48 / delta.distance) : delta;
+    final next = {
+      if (offset.dy < -14) 4,
+      if (offset.dy > 14) 5,
+      if (offset.dx < -14) 6,
+      if (offset.dx > 14) 7,
+    };
+    for (final id in held.difference(next)) {
+      widget.onButtonChange(id, false);
+    }
+    for (final id in next.difference(held)) {
+      widget.onButtonChange(id, true);
+    }
+    held = next;
+    setState(() => position = offset);
+  }
+
+  void release(PointerEvent e) {
+    if (pointer != e.pointer) return;
+    pointer = null;
+    move(Offset.zero);
+  }
+
+  @override
+  void dispose() {
+    for (final id in held) {
+      widget.onButtonChange(id, false);
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        label: 'Yön çubuğu',
+        child: Listener(
+          behavior: HitTestBehavior.opaque,
+          onPointerDown: (e) {
+            if (pointer != null) return;
+            pointer = e.pointer;
+            move(e.localPosition - const Offset(74, 74));
+          },
+          onPointerMove: (e) {
+            if (pointer == e.pointer) {
+              move(e.localPosition - const Offset(74, 74));
+            }
+          },
+          onPointerUp: release,
+          onPointerCancel: release,
+          child: Container(
+            width: 148,
+            height: 148,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: ExonColors.surface,
+                border: Border.all(color: ExonColors.line2)),
+            child: Transform.translate(
+                offset: position,
+                child: Container(
+                    width: 50,
+                    height: 50,
+                    decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: ExonColors.surface3,
+                        border: Border.all(color: ExonColors.accentText)))),
+          ),
+        ),
+      );
 }

@@ -14,7 +14,7 @@
   #include <windows.h>
   #include <mmsystem.h>
   using LibHandle = HMODULE;
-  static LibHandle open_lib(const char* p) { return LoadLibraryA(p); }
+  static LibHandle open_lib(const char* p) { return LoadLibraryW(std::filesystem::u8path(p).c_str()); }
   static void* sym_lib(LibHandle h, const char* s) { return reinterpret_cast<void*>(GetProcAddress(h, s)); }
   static void close_lib(LibHandle h) { if (h) FreeLibrary(h); }
   static std::string last_os_error() {
@@ -455,7 +455,7 @@ EXON_API int32_t exon_load_game(const char* rom_path) {
 
   std::vector<char> rom_bytes;
   if (!sys_info.need_fullpath) {
-    std::ifstream file(rom_path, std::ios::binary | std::ios::ate);
+    std::ifstream file(std::filesystem::u8path(rom_path), std::ios::binary | std::ios::ate);
     if (!file.is_open()) {
       g_last_error = std::string("ROM dosyasi acilamadi: ") + rom_path;
       return -3;
@@ -474,7 +474,7 @@ EXON_API int32_t exon_load_game(const char* rom_path) {
     info.data = rom_bytes.data();
     info.size = rom_bytes.size();
   } else {
-    std::ifstream check(rom_path, std::ios::binary);
+    std::ifstream check(std::filesystem::u8path(rom_path), std::ios::binary);
     if (!check.is_open()) {
       g_last_error = std::string("ROM dosyasi diskte bulunamadi: ") + rom_path;
       return -3;
@@ -594,7 +594,7 @@ EXON_API int32_t exon_save_state_to_file(const char* state_file_path) {
   }
 
   std::error_code ec;
-  const std::filesystem::path target_path(state_file_path);
+  const auto target_path = std::filesystem::u8path(state_file_path);
   if (target_path.has_parent_path()) {
     std::filesystem::create_directories(target_path.parent_path(), ec);
     if (ec) {
@@ -603,7 +603,8 @@ EXON_API int32_t exon_save_state_to_file(const char* state_file_path) {
     }
   }
 
-  const std::filesystem::path tmp_path = target_path.string() + ".tmp";
+  auto tmp_path = target_path;
+  tmp_path += ".tmp";
   {
     std::ofstream out(tmp_path, std::ios::binary | std::ios::trunc);
     if (!out.is_open()) {
@@ -639,7 +640,7 @@ EXON_API int32_t exon_load_state_from_file(const char* state_file_path) {
     g_last_error = "Kayit yuklenecek aktif oyun yok.";
     return -1;
   }
-  std::ifstream in(state_file_path, std::ios::binary | std::ios::ate);
+  std::ifstream in(std::filesystem::u8path(state_file_path), std::ios::binary | std::ios::ate);
   if (!in.is_open()) {
     g_last_error = "Bu slot icin kayit dosyasi bulunamadi.";
     return -2;
