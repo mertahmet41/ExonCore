@@ -16,6 +16,7 @@ import '../services/controller_service.dart';
 import '../services/game_macro_service.dart';
 import '../services/libretro_ffi_service.dart';
 import '../theme/exon_theme.dart';
+import 'widgets/exon_art.dart';
 
 class _SaveSlotInfo {
   const _SaveSlotInfo({
@@ -565,6 +566,36 @@ class _InGameOverlayState extends State<InGameOverlay> {
           body: Stack(
             children: <Widget>[
               Positioned.fill(child: stage),
+              if (widget.launchError == null &&
+                  !MediaQuery.disableAnimationsOf(context))
+                Positioned.fill(
+                    child: IgnorePointer(
+                        child: TweenAnimationBuilder<double>(
+                  duration: const Duration(milliseconds: 1400),
+                  tween: Tween(begin: 0, end: 1),
+                  builder: (_, t, child) => Opacity(
+                      opacity: 1 -
+                          const Interval(1 / 1.4, 1, curve: Curves.ease)
+                              .transform(t),
+                      child: child),
+                  child: ColoredBox(
+                      color: const Color(0xff0b0d10),
+                      child: Center(
+                          child: ExonEntrance(
+                              duration: const Duration(milliseconds: 500),
+                              child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const ExonLogoMark(size: 48),
+                                    const SizedBox(height: 18),
+                                    Text(widget.game.title,
+                                        textAlign: TextAlign.center,
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .headlineMedium),
+                                    Text(spec.name),
+                                  ])))),
+                ))),
               if (widget.targetConfig.enableTouchVirtualControls &&
                   !_quickMenuOpen)
                 Positioned.fill(

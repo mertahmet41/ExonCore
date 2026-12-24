@@ -87,13 +87,14 @@ class DownloadDrawerSheet extends StatelessWidget {
                                         ),
                                       ),
                                     ),
-                                    Text(
+                                    Flexible(
+                                        child: Text(
                                       _statusText(t),
                                       style: const TextStyle(
                                         fontSize: 12,
                                         color: ExonColors.textSecondary,
                                       ),
-                                    ),
+                                    )),
                                     const SizedBox(width: 12),
                                     if (t.status ==
                                             DownloadStatus.downloading ||
@@ -126,7 +127,10 @@ class DownloadDrawerSheet extends StatelessWidget {
                                 ),
                                 const SizedBox(height: 8),
                                 LinearProgressIndicator(
-                                  value: t.progress,
+                                  value: t.totalBytes == 0 &&
+                                          t.status == DownloadStatus.downloading
+                                      ? null
+                                      : t.progress,
                                   minHeight: 4,
                                   backgroundColor: ExonColors.line,
                                   valueColor: AlwaysStoppedAnimation<Color>(

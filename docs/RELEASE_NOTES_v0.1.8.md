@@ -6,6 +6,7 @@ Android telefon, Android TV ve Windows için ortak oyun kütüphanesi ve cihaza 
 - Kontrolcü ekranında gamepad, arcade paneli ve TV kumandası çizimleri güncellendi.
 - Mağazada uzun sonuç listeleri, yarım kalan indirmeler ve ZIP içinden yüklenen oyunların dosya yolları düzeltildi.
 - Street Fighter II Champion Edition için gereksiz ana ROM kontrolü kaldırıldı. Windows'ta Türkçe karakterler içeren kayıt ve ROM yolları destekleniyor.
+- Commodore 64 çekirdeğinin ilk karede kapanmasına yol açan varsayılan seçenek hatası giderildi.
 - PlayStation arşivlerinde CUE dosyasıyla aynı klasördeki BIN parçaları birlikte çıkarılıyor.
 
 ## Kurulum

@@ -10,18 +10,22 @@ import 'package:exoncore/services/storage_paths.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('Arcade kütüphanesi geçersiz ve yanlış dizindeki ZIP dosyalarını ayırır', () async {
+  test('Arcade kütüphanesi geçersiz ve yanlış dizindeki ZIP dosyalarını ayırır',
+      () async {
     final root = await Directory.systemTemp.createTemp('exon_roms_');
     addTearDown(() => root.delete(recursive: true));
     final paths = await StoragePaths.initialize(customRoot: root);
     final arcade = paths.romsDirFor(ExonPlatform.arcade);
     final snes = paths.romsDirFor(ExonPlatform.snes);
-    final zip = ZipEncoder().encode(Archive()..addFile(ArchiveFile('test.bin', 3, [1,2,3])))!;
+    final zip = ZipEncoder()
+        .encode(Archive()..addFile(ArchiveFile('test.bin', 3, [1, 2, 3])))!;
     final rom = File.fromUri(arcade.uri.resolve('sf2ce.zip'));
     await rom.writeAsBytes(zip);
     await File.fromUri(snes.uri.resolve('sf2ce.zip')).writeAsBytes(zip);
-    await File.fromUri(arcade.uri.resolve('captcomm.zip')).writeAsString('<html>error</html>');
-    final check = await FbneoParentResolver.inspect(romPath: rom.path, systemDir: root);
+    await File.fromUri(arcade.uri.resolve('captcomm.zip'))
+        .writeAsString('<html>error</html>');
+    final check =
+        await FbneoParentResolver.inspect(romPath: rom.path, systemDir: root);
     expect(check.isReady, isTrue);
     final catalog = StoreCatalogService(paths: paths);
     await catalog.loadPersisted();

@@ -90,6 +90,30 @@ static bool test_core_with_rom(const std::string& core_path, const std::string& 
   return save_rc == 0 && reload_rc == 0 && load_rc == 0;
 }
 
+// Exercise VICE beyond initialization. Missing option defaults previously
+// caused a division by zero during the first frame.
+static bool test_c64_frames(const std::string& core, const std::string& dir) {
+  const std::string path = dir + "/border.prg";
+  // BASIC: 10 POKE 53280,2
+  const unsigned char program[] = {
+      0x01, 0x08, 0x0e, 0x08, 0x0a, 0, 0x97, '5', '3', '2', '8', '0', ',', '2', 0, 0, 0};
+  std::ofstream out(path, std::ios::binary);
+  out.write(reinterpret_cast<const char*>(program), sizeof(program));
+  out.close();
+  if (!out || exon_load_core(core.c_str()) != 0) return false;
+  if (exon_load_game(path.c_str()) != 0) {
+    exon_unload_core();
+    return false;
+  }
+  for (int i = 0; i < 360; ++i) exon_run_frame();
+  size_t bytes = 0;
+  const bool rendered = exon_get_video_buffer(&bytes) && bytes > 0;
+  std::printf("C64: 360 frames, %zu bytes\n", bytes);
+  exon_unload_game();
+  exon_unload_core();
+  return rendered;
+}
+
 int main(int argc, char** argv) {
   if (argc < 3) {
     std::printf("Kullanim: exon_bridge_e2e <work_dir> <core1.dll> [core2.dll ...]\n");
@@ -109,7 +133,9 @@ int main(int argc, char** argv) {
   int failures = 0;
   for (int i = 2; i < argc; ++i) {
     const std::string core_path = argv[i];
-    if (core_path.find("fceumm") != std::string::npos) {
+    if (core_path.find("vice_x64") != std::string::npos) {
+      if (!test_c64_frames(core_path, work_dir)) failures++;
+    } else if (core_path.find("fceumm") != std::string::npos) {
       if (!test_core_with_rom(core_path, nes_rom, state_file)) failures++;
     } else if (core_path.find("stella") != std::string::npos) {
       if (!test_core_with_rom(core_path, a26_rom, state_file)) failures++;

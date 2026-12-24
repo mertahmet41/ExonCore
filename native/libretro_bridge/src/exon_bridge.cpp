@@ -7,6 +7,7 @@
 #include <fstream>
 #include <mutex>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #if defined(_WIN32)
@@ -133,6 +134,7 @@ std::mutex g_mtx;
 LibHandle g_lib = nullptr;
 CoreApi g_api{};
 bool g_game_loaded = false;
+std::unordered_map<std::string, std::string> g_core_options;
 unsigned g_src_pixel_format = RETRO_PIXEL_FORMAT_0RGB1555;
 ExonFrameInfo g_frame_info{320, 240, 3, 60.0, 44100.0};
 std::vector<uint8_t> g_video_rgba;
@@ -230,13 +232,29 @@ bool cb_environment(unsigned cmd, void* data) {
     case RETRO_ENV_GET_LOG_INTERFACE:
       if (data) reinterpret_cast<retro_log_callback*>(data)->log = cb_log_printf;
       return true;
-    case RETRO_ENV_GET_VARIABLE:
-      if (data) reinterpret_cast<retro_variable*>(data)->value = nullptr;
-      return false;
+    case RETRO_ENV_GET_VARIABLE: {
+      auto* variable = static_cast<retro_variable*>(data);
+      if (!variable || !variable->key) return false;
+      const auto found = g_core_options.find(variable->key);
+      variable->value = found == g_core_options.end() ? nullptr : found->second.c_str();
+      return variable->value != nullptr;
+    }
     case RETRO_ENV_GET_VARIABLE_UPDATE:
       if (data) *reinterpret_cast<bool*>(data) = false;
       return true;
-    case RETRO_ENV_SET_VARIABLES:
+    case RETRO_ENV_SET_VARIABLES: {
+      if (!data) return true;
+      // Legacy Libretro options use "Description; default|alternative|...".
+      for (auto* option = static_cast<const retro_variable*>(data); option->key; ++option) {
+        if (!option->value) continue;
+        const std::string definition(option->value);
+        const auto separator = definition.find("; ");
+        if (separator == std::string::npos) continue;
+        const auto start = separator + 2;
+        g_core_options[option->key] = definition.substr(start, definition.find('|', start) - start);
+      }
+      return true;
+    }
     case RETRO_ENV_SET_INPUT_DESCRIPTORS:
     case RETRO_ENV_SET_SUPPORT_NO_GAME:
     case RETRO_ENV_SET_CONTROLLER_INFO:
@@ -386,6 +404,7 @@ EXON_API int32_t exon_load_core(const char* core_library_path) {
   audio_close_win();
 #endif
 
+  g_core_options.clear();
   g_lib = open_lib(core_library_path);
   if (!g_lib) {
     g_last_error = std::string("Cekirdek kutuphanesi acilamadi: ") + core_library_path + " (" + last_os_error() + ")";
