@@ -49,7 +49,7 @@ class _ProfileSelectScreenState extends State<ProfileSelectScreen> {
     }
     final TextEditingController pinCtrl = TextEditingController();
     String? error;
-    final bool? ok = await showDialog<bool>(
+    final bool? ok = await showExonDialog<bool>(
       context: context,
       builder: (BuildContext ctx) {
         return StatefulBuilder(
@@ -110,7 +110,7 @@ class _ProfileSelectScreenState extends State<ProfileSelectScreen> {
     int selectedColor = existing?.avatarColorHex ?? _palette.first;
     bool clearPin = false;
 
-    await showDialog<void>(
+    await showExonDialog<void>(
       context: context,
       builder: (BuildContext ctx) {
         return StatefulBuilder(

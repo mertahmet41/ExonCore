@@ -90,6 +90,30 @@ class ExonAppShell extends StatefulWidget {
 }
 
 class _ExonAppShellState extends State<ExonAppShell> {
+  BuildTargetConfig get _uiTarget {
+    final name = widget.settingsService.settings.uiProfile;
+    return BuildTargetConfig.resolve(
+        override: ExonBuildTarget.values.firstWhere((t) => t.name == name,
+            orElse: () => widget.targetConfig.target));
+  }
+
+  final _messenger = GlobalKey<ScaffoldMessengerState>();
+  final Set<String> _pending = {};
+  void _downloadChanged() {
+    for (final task in widget.downloadManager.queue) {
+      if (task.status != DownloadStatus.completed) {
+        _pending.add(task.id);
+      } else if (_pending.remove(task.id) &&
+          widget.settingsService.settings.notificationsEnabled &&
+          _stage == _ShellStage.home) {
+        _messenger.currentState?.showSnackBar(SnackBar(
+            content: Text('İndirme tamamlandı • ${task.title}'),
+            duration: const Duration(seconds: 3),
+            behavior: SnackBarBehavior.floating));
+      }
+    }
+  }
+
   _ShellStage _stage = _ShellStage.boot;
   int _tabIndex = 0;
   GameEntry? _runningGame;
@@ -122,6 +146,7 @@ class _ExonAppShellState extends State<ExonAppShell> {
   @override
   void initState() {
     super.initState();
+    widget.downloadManager.addListener(_downloadChanged);
     _startupTasks = <StartupTask>[
       StartupTask(
         label: 'Ayarlar ve depolama dizinleri dogrulaniyor...',
@@ -184,6 +209,7 @@ class _ExonAppShellState extends State<ExonAppShell> {
   @override
   void dispose() {
     _clockTimer?.cancel();
+    widget.downloadManager.removeListener(_downloadChanged);
     super.dispose();
   }
 
@@ -360,7 +386,11 @@ class _ExonAppShellState extends State<ExonAppShell> {
         return MaterialApp(
           title: 'ExonCore',
           debugShowCheckedModeBanner: false,
-          theme: ExonTheme.build(scale: widget.targetConfig.scaleMode),
+          scaffoldMessengerKey: _messenger,
+          theme: ExonTheme.build(
+              scale: UiScaleMode.values.firstWhere(
+                  (e) => e.name == widget.settingsService.settings.uiScale,
+                  orElse: () => _uiTarget.scaleMode)),
           shortcuts: <ShortcutActivator, Intent>{
             ...WidgetsApp.defaultShortcuts,
             const SingleActivator(LogicalKeyboardKey.select):
@@ -408,7 +438,7 @@ class _ExonAppShellState extends State<ExonAppShell> {
       case _ShellStage.onboarding:
         return OnboardingScreen(
           machine: widget.onboardingMachine,
-          targetConfig: widget.targetConfig,
+          targetConfig: _uiTarget,
           storageRootPath: widget.paths.rootDir.path,
           onCompleted: () async {
             await widget.settingsService
@@ -427,7 +457,7 @@ class _ExonAppShellState extends State<ExonAppShell> {
         return InGameOverlay(
           game: _runningGame!,
           profileId: widget.profileService.activeProfileId ?? 'default_profile',
-          targetConfig: widget.targetConfig,
+          targetConfig: _uiTarget,
           ffiService: widget.ffiService,
           controllerService: widget.controllerService,
           macroService: widget.macroService,
@@ -466,7 +496,7 @@ class _ExonAppShellState extends State<ExonAppShell> {
               children: <Widget>[
                 Column(
                   children: <Widget>[
-                    if (widget.targetConfig.enableTouchVirtualControls ||
+                    if (_uiTarget.enableTouchVirtualControls ||
                         MediaQuery.sizeOf(context).width < 1150)
                       SafeArea(
                           bottom: false, child: _compactMenu(context, strings))
@@ -474,15 +504,15 @@ class _ExonAppShellState extends State<ExonAppShell> {
                       _buildTopBar(context, active, strings),
                     Expanded(
                       child: AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 220),
-                        switchInCurve: Curves.easeOutCubic,
+                        duration: const Duration(milliseconds: 200),
+                        switchInCurve: const Cubic(.2, .7, .2, 1),
                         child: KeyedSubtree(
                           key: ValueKey<int>(_tabIndex),
                           child: _buildTabBody(context, lang, strings),
                         ),
                       ),
                     ),
-                    if (!widget.targetConfig.enableTouchVirtualControls &&
+                    if (!_uiTarget.enableTouchVirtualControls &&
                         MediaQuery.sizeOf(context).width >= 900)
                       _buildLegendBar(strings),
                   ],
@@ -612,18 +642,16 @@ class _ExonAppShellState extends State<ExonAppShell> {
                   alignment: Alignment.centerLeft,
                   child: Row(children: [
                     ExonKbdChip(
-                        label: widget.targetConfig.target == ExonBuildTarget.tv
-                            ? 'LB'
-                            : 'Q',
+                        label:
+                            _uiTarget.target == ExonBuildTarget.tv ? 'LB' : 'Q',
                         subtle: true),
                     const SizedBox(width: 6),
                     for (int i = 0; i < tabs.length; i++)
                       _buildTabButton(i, tabs[i]),
                     const SizedBox(width: 6),
                     ExonKbdChip(
-                        label: widget.targetConfig.target == ExonBuildTarget.tv
-                            ? 'RB'
-                            : 'E',
+                        label:
+                            _uiTarget.target == ExonBuildTarget.tv ? 'RB' : 'E',
                         subtle: true),
                   ]))),
           if (_availableUpdate != null && _availableUpdate!.hasUpdate)
@@ -820,7 +848,7 @@ class _ExonAppShellState extends State<ExonAppShell> {
   }
 
   Widget _buildLegendBar(AppStrings strings) {
-    final tv = widget.targetConfig.target == ExonBuildTarget.tv;
+    final tv = _uiTarget.target == ExonBuildTarget.tv;
     return Container(
       height: 40,
       padding: const EdgeInsets.symmetric(horizontal: 28),
@@ -864,7 +892,7 @@ class _ExonAppShellState extends State<ExonAppShell> {
                   fontSize: 12, color: ExonColors.textSecondary)),
           const Spacer(),
           Text(
-            'ExonCore v${widget.updateService.currentVersion} • ${widget.targetConfig.displayLabel}',
+            'ExonCore v${widget.updateService.currentVersion} • ${_uiTarget.displayLabel}',
             style: const TextStyle(fontSize: 11.5, color: ExonColors.textMuted),
           ),
         ],

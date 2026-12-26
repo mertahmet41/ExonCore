@@ -30,12 +30,40 @@ class PlatformsView extends StatefulWidget {
 }
 
 class _PlatformsViewState extends State<PlatformsView> {
+  static const _periods = {
+    ExonPlatform.atari: '1977 – 1992',
+    ExonPlatform.nes: '1983 – 1995',
+    ExonPlatform.snes: '1990 – 1998',
+    ExonPlatform.gba: '1989 – 2008',
+    ExonPlatform.genesis: '1988 – 1997',
+    ExonPlatform.ps1: '1994 – 2006',
+    ExonPlatform.psp: '2004 – 2014',
+    ExonPlatform.arcade: '1978 – 2000',
+    ExonPlatform.c64: '1982 – 1994',
+  };
+
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
       animation: widget.catalogService,
       builder: (BuildContext context, Widget? _) {
         final List<GameEntry> all = widget.catalogService.allGames;
+        final platforms = [
+          ...PlatformCatalog.all.where((s) => s.platform != ExonPlatform.c64),
+          PlatformCatalog.byPlatform(ExonPlatform.c64),
+        ];
+        final available = MediaQuery.sizeOf(context).width - 96;
+        final columns = available >= 980
+            ? 4
+            : available >= 740
+                ? 3
+                : available >= 500
+                    ? 2
+                    : 1;
+        final cardWidth = (available - 18 * (columns - 1)) / columns;
+        final checks = platforms
+            .map((s) => widget.coreManager.isCoreInstalled(s.platform))
+            .toList();
         return Padding(
           padding: const EdgeInsets.fromLTRB(48, 28, 48, 24),
           child: Column(
@@ -50,22 +78,34 @@ class _PlatformsViewState extends State<PlatformsView> {
                 ),
               ),
               const SizedBox(height: 6),
-              const Text(
-                'Sistem çekirdekleri ihtiyaç anında indirilir. Bir platformdaki ilk oyununuzu açtığınızda gerekli bileşen otomatik hazırlanır.',
-                style: TextStyle(color: ExonColors.textSecondary),
-              ),
-              const SizedBox(height: 22),
+              Row(children: [
+                const Expanded(
+                    child: Text(
+                  'Sistem çekirdekleri ihtiyaç anında indirilir. Bir platformdaki ilk oyununuzu açtığınızda gerekli bileşen otomatik hazırlanır.',
+                  style: TextStyle(color: ExonColors.textSecondary),
+                )),
+                FutureBuilder<List<bool>>(
+                  future: Future.wait(checks),
+                  builder: (_, snapshot) => snapshot.hasData
+                      ? ExonStatusPill(
+                          label:
+                              '${snapshot.data!.where((ready) => ready).length} / ${checks.length} çekirdek hazır',
+                          tone: PillTone.ok)
+                      : const SizedBox.shrink(),
+                ),
+              ]),
+              const SizedBox(height: 18),
               Expanded(
                 child: GridView.builder(
-                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                    maxCrossAxisExtent: 340,
-                    mainAxisSpacing: 16,
-                    crossAxisSpacing: 16,
-                    mainAxisExtent: 348,
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: columns,
+                    mainAxisSpacing: 18,
+                    crossAxisSpacing: 18,
+                    mainAxisExtent: cardWidth / 2 + 164,
                   ),
-                  itemCount: PlatformCatalog.all.length,
+                  itemCount: platforms.length,
                   itemBuilder: (BuildContext context, int i) {
-                    final PlatformSpec spec = PlatformCatalog.all[i];
+                    final PlatformSpec spec = platforms[i];
                     final int count = all
                         .where((GameEntry g) => g.platform == spec.platform)
                         .length;
@@ -74,13 +114,12 @@ class _PlatformsViewState extends State<PlatformsView> {
                             g.platform == spec.platform && g.isInstalled)
                         .length;
                     return FutureBuilder<bool>(
-                      future: widget.coreManager.isCoreInstalled(spec.platform),
+                      future: checks[i],
                       builder:
                           (BuildContext context, AsyncSnapshot<bool> snap) {
                         final bool coreReady = snap.data ?? false;
-                        return InkWell(
+                        return _PlatformFocus(
                           onTap: () => widget.onSelectPlatform(spec.platform),
-                          borderRadius: BorderRadius.circular(10),
                           child: Container(
                             decoration: BoxDecoration(
                               color: ExonColors.surface,
@@ -97,44 +136,59 @@ class _PlatformsViewState extends State<PlatformsView> {
                                 ),
                                 Expanded(
                                   child: Padding(
-                                    padding: const EdgeInsets.all(14),
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 18, vertical: 14),
                                     child: Column(
                                       crossAxisAlignment:
-                                          CrossAxisAlignment.start,
+                                          CrossAxisAlignment.stretch,
                                       children: <Widget>[
-                                        Text(
-                                          spec.name,
-                                          style: const TextStyle(
-                                            fontSize: 16,
-                                            fontWeight: FontWeight.w700,
-                                            color: ExonColors.textPrimary,
-                                          ),
-                                        ),
+                                        FittedBox(
+                                            fit: BoxFit.scaleDown,
+                                            alignment: Alignment.centerLeft,
+                                            child: Text(
+                                              spec.name,
+                                              style: const TextStyle(
+                                                fontSize: 16,
+                                                fontWeight: FontWeight.w700,
+                                                color: ExonColors.textPrimary,
+                                              ),
+                                            )),
                                         const SizedBox(height: 8),
+                                        _pcRow(
+                                            'Dönem', _periods[spec.platform]!),
+                                        const SizedBox(height: 6),
                                         _pcRow(
                                           'Kütüphanede',
                                           '$count oyun • $installedCount yüklü',
                                         ),
                                         const SizedBox(height: 6),
-                                        Wrap(
-                                          alignment: WrapAlignment.spaceBetween,
-                                          runSpacing: 4,
+                                        Row(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.spaceBetween,
+                                          spacing: 6,
                                           children: <Widget>[
-                                            const Text(
-                                              'Sistem Çekirdeği',
-                                              style: TextStyle(
-                                                fontSize: 12,
-                                                color: ExonColors.textSecondary,
-                                              ),
-                                            ),
-                                            ExonStatusPill(
-                                              label: coreReady
-                                                  ? 'Çekirdek Hazır'
-                                                  : 'Otomatik İner',
-                                              tone: coreReady
-                                                  ? PillTone.ok
-                                                  : PillTone.warn,
-                                            ),
+                                            const Flexible(
+                                                child: FittedBox(
+                                                    fit: BoxFit.scaleDown,
+                                                    child: Text(
+                                                      'Sistem Çekirdeği',
+                                                      style: TextStyle(
+                                                        fontSize: 12,
+                                                        color: ExonColors
+                                                            .textSecondary,
+                                                      ),
+                                                    ))),
+                                            Flexible(
+                                                child: FittedBox(
+                                                    fit: BoxFit.scaleDown,
+                                                    child: ExonStatusPill(
+                                                      label: coreReady
+                                                          ? 'Çekirdek Hazır'
+                                                          : 'Otomatik İner',
+                                                      tone: coreReady
+                                                          ? PillTone.ok
+                                                          : PillTone.warn,
+                                                    ))),
                                           ],
                                         ),
                                         const Spacer(),
@@ -163,15 +217,23 @@ class _PlatformsViewState extends State<PlatformsView> {
   }
 
   Widget _pcRow(String k, String v) {
-    return Wrap(
-      alignment: WrapAlignment.spaceBetween,
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      spacing: 6,
       children: <Widget>[
-        Text(k,
-            style:
-                const TextStyle(fontSize: 12, color: ExonColors.textSecondary)),
-        Text(v,
-            style:
-                const TextStyle(fontSize: 12, color: ExonColors.textPrimary)),
+        Flexible(
+            child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(k,
+                    style: const TextStyle(
+                        fontSize: 12, color: ExonColors.textSecondary)))),
+        Flexible(
+            flex: 2,
+            child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(v,
+                    style: const TextStyle(
+                        fontSize: 12, color: ExonColors.textPrimary)))),
       ],
     );
   }
@@ -350,7 +412,7 @@ class _SettingsViewState extends State<SettingsView> {
         return Row(
           children: <Widget>[
             Container(
-              width: 268,
+              width: 272,
               decoration: const BoxDecoration(
                 color: ExonColors.bg1,
                 border: Border(right: BorderSide(color: ExonColors.line)),
@@ -360,12 +422,12 @@ class _SettingsViewState extends State<SettingsView> {
                 children: <Widget>[
                   _menuItem(SettingsSection.general, Icons.tune,
                       widget.strings.settingsGeneral),
-                  _menuItem(SettingsSection.display, Icons.desktop_windows,
-                      widget.strings.settingsDisplay),
                   _menuItem(SettingsSection.sources, Icons.public,
                       widget.strings.settingsSources),
                   _menuItem(SettingsSection.cores, Icons.memory,
                       widget.strings.settingsCores),
+                  _menuItem(SettingsSection.display, Icons.desktop_windows,
+                      widget.strings.settingsDisplay),
                   _menuItem(SettingsSection.storage, Icons.storage,
                       widget.strings.settingsStorage),
                   _menuItem(SettingsSection.updates, Icons.system_update_alt,
@@ -813,6 +875,51 @@ class _SettingsViewState extends State<SettingsView> {
     );
   }
 
+  Widget _segments<T>(
+      T value, Map<T, String> options, ValueChanged<T> onChange) {
+    return Container(
+        padding: const EdgeInsets.all(3),
+        decoration: BoxDecoration(
+            color: ExonColors.bg1,
+            border: Border.all(color: ExonColors.line),
+            borderRadius: BorderRadius.circular(6)),
+        child: Row(mainAxisSize: MainAxisSize.min, spacing: 3, children: [
+          for (final option in options.entries)
+            Semantics(
+                selected: value == option.key,
+                button: true,
+                child: InkWell(
+                    onTap: () => onChange(option.key),
+                    child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 150),
+                        height: 34,
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        decoration: BoxDecoration(
+                            color: value == option.key
+                                ? ExonColors.surface2
+                                : Colors.transparent,
+                            borderRadius: BorderRadius.circular(4),
+                            border: Border.all(
+                                color: value == option.key
+                                    ? ExonColors.line2
+                                    : Colors.transparent)),
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          if (value == option.key)
+                            const Padding(
+                                padding: EdgeInsets.only(right: 7),
+                                child: Icon(Icons.circle,
+                                    size: 6, color: ExonColors.accent)),
+                          Text(option.value,
+                              style: TextStyle(
+                                  fontSize: 12.8,
+                                  fontWeight: FontWeight.w600,
+                                  color: value == option.key
+                                      ? ExonColors.textPrimary
+                                      : ExonColors.textSecondary))
+                        ]))))
+        ]));
+  }
+
   Widget _buildGeneralSection() {
     final AppSettings st = widget.settingsService.settings;
     return Column(
@@ -827,48 +934,72 @@ class _SettingsViewState extends State<SettingsView> {
           ),
         ),
         const SizedBox(height: 6),
-        Text(
-          'Hedef: ${widget.targetConfig.displayLabel} — Tüm değişiklikler anında kaydedilir.',
-          style: const TextStyle(color: ExonColors.textSecondary),
-        ),
-        const SizedBox(height: 22),
+        const Text('Konsol kabuğu ölçeği, dil ve ilk kurulum tercihleri.',
+            style: TextStyle(color: ExonColors.textSecondary)),
+        const SizedBox(height: 24),
         _optRow(
-          'Arayüz Dili / Interface Language',
-          'Seçilen dil tüm sekmelerde, menülerde ve metadata çevirisinde anlık etki eder.',
-          Wrap(
-            spacing: 8,
-            children: <Widget>[
-              ChoiceChip(
-                label: const Text('Türkçe'),
-                selected: st.languageCode == 'tr',
-                onSelected: (_) => widget.settingsService.setLanguage('tr'),
-              ),
-              ChoiceChip(
-                label: const Text('English'),
-                selected: st.languageCode == 'en',
-                onSelected: (_) => widget.settingsService.setLanguage('en'),
-              ),
-            ],
-          ),
-        ),
+            'Arayüz Ölçeği',
+            'Koltuktan TV mesafesi için 10-Foot TV ölçeğini veya PC ekranı için Standart Masaüstü ölçeğini seçin.',
+            _segments(
+                st.uiScale.isEmpty
+                    ? widget.targetConfig.scaleMode.name
+                    : st.uiScale,
+                {
+                  'desktop': 'Standart Masaüstü',
+                  'tvTenFoot': '10-Foot TV Ölçeği'
+                },
+                (v) => widget.settingsService.update(st.copyWith(uiScale: v)))),
         _optRow(
-          'Oyundan Çıkarken Otomatik Kaydet',
-          'Oturum kapatılırken Slot 1 üzerine otomatik hızlı kayıt alır.',
-          Switch(
-            value: st.autoSaveOnExit,
-            onChanged: (bool v) =>
-                widget.settingsService.update(st.copyWith(autoSaveOnExit: v)),
-          ),
-        ),
+            'Cihaz Profili',
+            'Kontrol ipuçları ve varsayılan etkileşim düzeni cihaza göre uyarlanır.',
+            _segments(
+                st.uiProfile.isEmpty
+                    ? widget.targetConfig.target.name
+                    : st.uiProfile,
+                {
+                  'windows': 'Windows PC',
+                  'tv': 'Android TV / Box',
+                  'mobile': 'Telefon / Tablet'
+                },
+                (v) => widget.settingsService.update(st.copyWith(
+                    uiProfile: v,
+                    uiScale: v == 'tv' ? 'tvTenFoot' : 'desktop')))),
         _optRow(
-          'İhtiyaç Anında Otomatik Çekirdek İndirme',
-          'Yüklü olmayan bir platformun oyunu açıldığında ilgili libretro çekirdeğini indirir.',
-          Switch(
-            value: st.autoCoreDownload,
-            onChanged: (bool v) =>
-                widget.settingsService.update(st.copyWith(autoCoreDownload: v)),
-          ),
-        ),
+            'Arayüz Dili',
+            'Menüler ve bildirimler için görüntüleme dili.',
+            _segments(st.languageCode, {'tr': 'Türkçe', 'en': 'English'},
+                widget.settingsService.setLanguage)),
+        _optRow(
+            'Sistem Bildirimleri',
+            'İndirme tamamlandığında bildirim göster.',
+            _segments(
+                st.notificationsEnabled,
+                {true: 'Açık', false: 'Kapalı'},
+                (v) => widget.settingsService
+                    .update(st.copyWith(notificationsEnabled: v)))),
+        _optRow(
+            'Otomatik Hızlı Kayıt',
+            'Oyundan çıkarken son durumu otomatik kaydet.',
+            _segments(
+                st.autoSaveOnExit,
+                {true: 'Açık', false: 'Kapalı'},
+                (v) => widget.settingsService
+                    .update(st.copyWith(autoSaveOnExit: v)))),
+        _optRow(
+            'İlk Kurulum Sihirbazı',
+            'Dil, cihaz profili, kontrolcü testi ve ilk katalog bağlantısı adımlarını yeniden açın.',
+            OutlinedButton.icon(
+                onPressed: widget.onRelaunchOnboarding,
+                icon: const Icon(Icons.replay, size: 18),
+                label: const Text('Kurulum Sihirbazını Tekrar Çalıştır'))),
+        _optRow(
+            'İhtiyaç Anında Otomatik Çekirdek İndirme',
+            'Bir oyun açıldığında gerekli bileşeni indir.',
+            _segments(
+                st.autoCoreDownload,
+                {true: 'Açık', false: 'Kapalı'},
+                (v) => widget.settingsService
+                    .update(st.copyWith(autoCoreDownload: v)))),
         _optRow(
           'Kontrolcü ve Klavye Profilleri',
           'Gamepad, Atari Kolu ve PC Klavye tuş atamalarını düzenleyin.',
@@ -876,15 +1007,6 @@ class _SettingsViewState extends State<SettingsView> {
             onPressed: widget.onGoToControllers,
             icon: const Icon(Icons.sports_esports_outlined, size: 18),
             label: Text(widget.strings.tabControllers),
-          ),
-        ),
-        _optRow(
-          'Hızlı Başlangıç Sihirbazı',
-          'İlk açılış kurulum sihirbazını isteğe bağlı olarak yeniden çalıştırın.',
-          OutlinedButton.icon(
-            onPressed: widget.onRelaunchOnboarding,
-            icon: const Icon(Icons.replay, size: 18),
-            label: const Text('Kurulum Sihirbazını Tekrar Çalıştır'),
           ),
         ),
       ],
@@ -1017,6 +1139,7 @@ class _SettingsViewState extends State<SettingsView> {
 
   Widget _optRow(String title, String subtitle, Widget control) {
     return Container(
+      width: double.infinity,
       padding: const EdgeInsets.symmetric(vertical: 16),
       decoration: const BoxDecoration(
         border: Border(bottom: BorderSide(color: ExonColors.line)),
@@ -1026,7 +1149,10 @@ class _SettingsViewState extends State<SettingsView> {
             ? Axis.vertical
             : Axis.horizontal,
         mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        crossAxisAlignment: MediaQuery.sizeOf(context).width < 1200
+            ? CrossAxisAlignment.start
+            : CrossAxisAlignment.center,
         children: <Widget>[
           Flexible(
             fit: FlexFit.loose,
@@ -1205,5 +1331,38 @@ class _SettingsViewState extends State<SettingsView> {
         ],
       ],
     );
+  }
+}
+
+class _PlatformFocus extends StatefulWidget {
+  const _PlatformFocus({required this.onTap, required this.child});
+  final VoidCallback onTap;
+  final Widget child;
+  @override
+  State<_PlatformFocus> createState() => _PlatformFocusState();
+}
+
+class _PlatformFocusState extends State<_PlatformFocus> {
+  bool hovered = false, focused = false;
+  @override
+  Widget build(BuildContext context) {
+    final active = hovered || focused;
+    return InkWell(
+        onTap: widget.onTap,
+        onFocusChange: (v) => setState(() => focused = v),
+        onHover: (v) => setState(() => hovered = v),
+        child: AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            curve: const Cubic(.2, .7, .2, 1),
+            transform: Matrix4.translationValues(0, active ? -3 : 0, 0),
+            decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(10),
+                boxShadow: active
+                    ? const [
+                        BoxShadow(color: ExonColors.accent, spreadRadius: 2),
+                        BoxShadow(color: ExonColors.accentRing, spreadRadius: 7)
+                      ]
+                    : null),
+            child: widget.child));
   }
 }

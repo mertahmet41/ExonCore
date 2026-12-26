@@ -24,6 +24,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('Arayüz profili, ölçek ve bildirim ayarları kalıcı', () {
+    final original = AppSettings.fromJson({});
+    expect(original.uiProfile, isEmpty);
+    expect(original.uiScale, isEmpty);
+    final saved = original.copyWith(
+        uiProfile: 'mobile', uiScale: 'desktop', notificationsEnabled: false);
+    final restored = AppSettings.fromJson(saved.toJson());
+    expect(restored.uiProfile, 'mobile');
+    expect(restored.uiScale, 'desktop');
+    expect(restored.notificationsEnabled, isFalse);
+  });
   testWidgets('Sanal kol çapraz hareket, eşzamanlı A ve bırakma',
       (tester) async {
     final pressed = <int>{};
@@ -147,6 +158,19 @@ void main() {
         await tester.pumpWidget(MaterialApp(
             theme: ExonTheme.build(), home: Scaffold(body: screen)));
         await tester.pumpAndSettle();
+        if (screen is StoreView && size.width == 1920) {
+          expect(find.text('TÜR'), findsOneWidget);
+          await tester.tap(find.text('Platform'));
+          await tester.pumpAndSettle();
+          expect(catalog.query.genre, 'Platform');
+          expect(catalog.filteredGames().single.id, 'game');
+          await tester.tap(find.text('Sadece İndirilebilir'));
+          await tester.pumpAndSettle();
+          expect(find.text('Sonuç bulunamadı'), findsOneWidget);
+          await tester.tap(find.text('Filtreleri Sıfırla'));
+          await tester.pumpAndSettle();
+          expect(catalog.query.hasActiveFilters, isFalse);
+        }
       }
       await tester.runAsync(() => paths.rootDir.delete(recursive: true));
     });

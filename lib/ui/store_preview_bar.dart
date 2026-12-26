@@ -72,264 +72,384 @@ class _StoreViewState extends State<StoreView> {
         final inset = compact ? 16.0 : 48.0;
         return Padding(
           padding: EdgeInsets.fromLTRB(inset, compact ? 12 : 24, inset, 20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              // Ust Anlik Arama Cubugu + Siralama + Kaynak Ekle Kisayolu
-              Row(
-                children: <Widget>[
-                  Expanded(
-                    child: TextField(
-                      controller: _searchCtrl,
-                      onChanged: (String v) => widget.catalogService
-                          .updateQuery(q.copyWith(searchText: v)),
-                      onSubmitted: (String v) {
-                        if (v.trim().isNotEmpty &&
-                            widget.catalogService.filteredGames().isEmpty) {
-                          widget.catalogService.searchArchiveOrgLive(
-                            v,
-                            platform: q.platform,
-                          );
-                        }
-                      },
-                      decoration: InputDecoration(
-                        hintText:
-                            'Oyun ara... (ekli kaynaklarda veya Enter ile Archive.org)',
-                        prefixIcon: const Icon(Icons.search, size: 20),
-                        suffixIcon: q.searchText.isNotEmpty
-                            ? IconButton(
-                                icon: const Icon(Icons.close, size: 18),
-                                onPressed: () {
-                                  _searchCtrl.clear();
-                                  widget.catalogService
-                                      .updateQuery(q.copyWith(searchText: ''));
-                                },
-                              )
-                            : null,
+          child: CustomScrollView(slivers: [
+            SliverToBoxAdapter(
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                  // Ust Anlik Arama Cubugu + Siralama + Kaynak Ekle Kisayolu
+                  Row(
+                    children: <Widget>[
+                      Expanded(
+                        child: TextField(
+                          controller: _searchCtrl,
+                          onChanged: (String v) => widget.catalogService
+                              .updateQuery(q.copyWith(searchText: v)),
+                          onSubmitted: (String v) {
+                            if (v.trim().isNotEmpty &&
+                                widget.catalogService.filteredGames().isEmpty) {
+                              widget.catalogService.searchArchiveOrgLive(
+                                v,
+                                platform: q.platform,
+                              );
+                            }
+                          },
+                          decoration: InputDecoration(
+                            hintText:
+                                'Oyun ara... (ekli kaynaklarda veya Enter ile Archive.org)',
+                            prefixIcon: const Icon(Icons.search, size: 20),
+                            suffixIcon: q.searchText.isNotEmpty
+                                ? IconButton(
+                                    icon: const Icon(Icons.close, size: 18),
+                                    onPressed: () {
+                                      _searchCtrl.clear();
+                                      widget.catalogService.updateQuery(
+                                          q.copyWith(searchText: ''));
+                                    },
+                                  )
+                                : null,
+                          ),
+                        ),
                       ),
+                      const SizedBox(width: 8),
+                      if (compact)
+                        IconButton(
+                            tooltip: 'Çevrimiçi Ara',
+                            icon: const Icon(Icons.travel_explore),
+                            onPressed: widget.catalogService.isScanning ||
+                                    _searchCtrl.text.trim().isEmpty
+                                ? null
+                                : () => widget.catalogService
+                                    .searchArchiveOrgLive(_searchCtrl.text,
+                                        platform: q.platform))
+                      else
+                        ElevatedButton.icon(
+                          onPressed: widget.catalogService.isScanning ||
+                                  _searchCtrl.text.trim().isEmpty
+                              ? null
+                              : () =>
+                                  widget.catalogService.searchArchiveOrgLive(
+                                    _searchCtrl.text,
+                                    platform: q.platform,
+                                  ),
+                          icon: const Icon(Icons.travel_explore, size: 18),
+                          label: Text(widget.catalogService.isScanning
+                              ? 'Aranıyor...'
+                              : 'Çevrimiçi Ara'),
+                        ),
+                      const SizedBox(width: 10),
+                      if (compact)
+                        IconButton(
+                            tooltip: 'Kaynaklar',
+                            icon: const Icon(Icons.add_link),
+                            onPressed: widget.onOpenSourcesSettings)
+                      else
+                        OutlinedButton.icon(
+                          onPressed: widget.onOpenSourcesSettings,
+                          icon: const Icon(Icons.add_link, size: 18),
+                          label: Text('Kaynaklar ($activeSources)'),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  if (games.isNotEmpty) ...[
+                    _feature(games.first, compact),
+                    const SizedBox(height: 24),
+                  ],
+                  // Platform filtre satiri (mockup .filter-line)
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: <Widget>[
+                        const SizedBox(
+                          width: 96,
+                          child: Text(
+                            'PLATFORM',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 1.4,
+                              color: ExonColors.textMuted,
+                            ),
+                          ),
+                        ),
+                        _StoreChip(
+                          label: 'Tümü',
+                          count: all.length,
+                          selected: q.platform == null,
+                          onTap: () => widget.catalogService
+                              .updateQuery(q.copyWith(clearPlatform: true)),
+                        ),
+                        for (final PlatformSpec p in PlatformCatalog.all)
+                          _StoreChip(
+                            label: p.name,
+                            count: all
+                                .where(
+                                    (GameEntry g) => g.platform == p.platform)
+                                .length,
+                            selected: q.platform == p.platform,
+                            onTap: () => widget.catalogService
+                                .updateQuery(q.copyWith(platform: p.platform)),
+                          ),
+                      ],
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  if (compact)
-                    IconButton(
-                        tooltip: 'Çevrimiçi Ara',
-                        icon: const Icon(Icons.travel_explore),
-                        onPressed: widget.catalogService.isScanning ||
-                                _searchCtrl.text.trim().isEmpty
-                            ? null
-                            : () => widget.catalogService.searchArchiveOrgLive(
-                                _searchCtrl.text,
-                                platform: q.platform))
-                  else
-                    ElevatedButton.icon(
-                      onPressed: widget.catalogService.isScanning ||
-                              _searchCtrl.text.trim().isEmpty
-                          ? null
-                          : () => widget.catalogService.searchArchiveOrgLive(
-                                _searchCtrl.text,
-                                platform: q.platform,
-                              ),
-                      icon: const Icon(Icons.travel_explore, size: 18),
-                      label: Text(widget.catalogService.isScanning
-                          ? 'Aranıyor...'
-                          : 'Çevrimiçi Ara'),
-                    ),
-                  const SizedBox(width: 10),
-                  if (compact)
-                    IconButton(
-                        tooltip: 'Kaynaklar',
-                        icon: const Icon(Icons.add_link),
-                        onPressed: widget.onOpenSourcesSettings)
-                  else
-                    OutlinedButton.icon(
-                      onPressed: widget.onOpenSourcesSettings,
-                      icon: const Icon(Icons.add_link, size: 18),
-                      label: Text('Kaynaklar ($activeSources)'),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              // Platform filtre satiri (mockup .filter-line)
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: <Widget>[
-                    const SizedBox(
-                      width: 78,
-                      child: Text(
-                        'PLATFORM',
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 1.4,
-                          color: ExonColors.textMuted,
-                        ),
-                      ),
-                    ),
-                    _StoreChip(
-                      label: 'Tümü',
-                      count: all.length,
-                      selected: q.platform == null,
-                      onTap: () => widget.catalogService
-                          .updateQuery(q.copyWith(clearPlatform: true)),
-                    ),
-                    for (final PlatformSpec p in PlatformCatalog.all)
-                      _StoreChip(
-                        label: p.name,
-                        count: all
-                            .where((GameEntry g) => g.platform == p.platform)
-                            .length,
-                        selected: q.platform == p.platform,
-                        onTap: () => widget.catalogService
-                            .updateQuery(q.copyWith(platform: p.platform)),
-                      ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 8),
-              // Siralama + Sadece Indirilebilir satiri
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: <Widget>[
-                    const SizedBox(
-                      width: 78,
-                      child: Text(
-                        'SIRALA',
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 1.4,
-                          color: ExonColors.textMuted,
-                        ),
-                      ),
-                    ),
-                    _StoreChip(
-                      label: 'En Popüler',
-                      selected: q.sortBy == StoreSortBy.popularity,
-                      onTap: () => widget.catalogService.updateQuery(
-                          q.copyWith(sortBy: StoreSortBy.popularity)),
-                    ),
-                    _StoreChip(
-                      label: 'Yıl',
-                      selected: q.sortBy == StoreSortBy.newestYear,
-                      onTap: () => widget.catalogService.updateQuery(
-                          q.copyWith(sortBy: StoreSortBy.newestYear)),
-                    ),
-                    _StoreChip(
-                      label: 'A - Z',
-                      selected: q.sortBy == StoreSortBy.titleAsc,
-                      onTap: () => widget.catalogService.updateQuery(
-                          q.copyWith(sortBy: StoreSortBy.titleAsc)),
-                    ),
-                    const SizedBox(width: 8),
-                    _StoreChip(
-                      label: 'Sadece İndirilebilir',
-                      selected: q.onlyDownloadable,
-                      onTap: () => widget.catalogService.updateQuery(
-                        q.copyWith(onlyDownloadable: !q.onlyDownloadable),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 14),
-              Text(
-                '${games.length} OYUN • $activeSources ETKİN KAYNAK',
-                style: const TextStyle(
-                  fontSize: 11,
-                  letterSpacing: 1.6,
-                  fontWeight: FontWeight.w700,
-                  color: ExonColors.textMuted,
-                ),
-              ),
-              const SizedBox(height: 12),
-              Expanded(
-                child: games.isEmpty
-                    ? Center(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: <Widget>[
-                            const Text(
-                              'Sonuç bulunamadı',
-                              style: TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.w700,
-                                color: ExonColors.textPrimary,
-                              ),
+                  const SizedBox(height: 8),
+                  SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(children: [
+                        const SizedBox(
+                            width: 96,
+                            child: Text('TÜR',
+                                style: TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: 1.4,
+                                    color: ExonColors.textMuted))),
+                        _StoreChip(
+                            label: 'Tümü',
+                            selected: q.genre == null,
+                            onTap: () => widget.catalogService
+                                .updateQuery(q.copyWith(clearGenre: true))),
+                        for (final genre
+                            in (all
+                                .map((g) => g.genre.trim())
+                                .where((v) => v.isNotEmpty)
+                                .toSet()
+                                .toList()
+                              ..sort()))
+                          _StoreChip(
+                              label: genre,
+                              selected: q.genre == genre,
+                              onTap: () => widget.catalogService
+                                  .updateQuery(q.copyWith(genre: genre))),
+                      ])),
+                  const SizedBox(height: 8),
+                  // Siralama + Sadece Indirilebilir satiri
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: <Widget>[
+                        const SizedBox(
+                          width: 96,
+                          child: Text(
+                            'SIRALA',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 1.4,
+                              color: ExonColors.textMuted,
                             ),
-                            const SizedBox(height: 8),
-                            const Text(
-                              'Arama terimini veya filtreleri değiştirin.',
-                              style: TextStyle(color: ExonColors.textSecondary),
-                            ),
-                            if (q.hasActiveFilters) ...<Widget>[
-                              const SizedBox(height: 14),
-                              OutlinedButton(
-                                onPressed: () {
-                                  _searchCtrl.clear();
-                                  widget.catalogService.resetFilters();
-                                },
-                                child: const Text('Filtreleri Sıfırla'),
-                              ),
-                            ],
-                          ],
+                          ),
                         ),
-                      )
-                    : GridView.builder(
-                        gridDelegate:
-                            const SliverGridDelegateWithMaxCrossAxisExtent(
-                          maxCrossAxisExtent: 280,
-                          mainAxisSpacing: 16,
-                          crossAxisSpacing: 16,
-                          mainAxisExtent: 278,
+                        _StoreChip(
+                          label: 'En Popüler',
+                          selected: q.sortBy == StoreSortBy.popularity,
+                          onTap: () => widget.catalogService.updateQuery(
+                              q.copyWith(sortBy: StoreSortBy.popularity)),
                         ),
-                        itemCount: games.length,
-                        itemBuilder: (BuildContext context, int i) {
-                          final GameEntry g = games[i];
-                          // Arka planda otomatik kapak + metadata yukleme
-                          if (g.media.localCoverPath == null &&
-                              g.media.localHeroPath == null) {
-                            widget.mediaService
-                                .hydrateIfNeeded(
-                              g,
-                              languageCode: widget.languageCode,
-                            )
-                                .then((GameMediaCache? cache) {
-                              if (cache != null &&
-                                  (cache.localCoverPath != null ||
-                                      cache.localHeroPath != null ||
-                                      cache.translatedDescriptionTr != null)) {
-                                widget.catalogService
-                                    .updateGameMedia(g.id, cache);
-                              }
-                            });
-                          }
-                          final DownloadTask? dl =
-                              widget.downloadManager.taskById(g.id);
-                          return _StoreVitrinCard(
-                            game: g,
-                            task: dl,
-                            onTap: () {
-                              if (g.isInstalled) {
-                                widget.onLaunchGame(g);
-                              } else if (dl != null &&
-                                  dl.status != DownloadStatus.completed &&
-                                  dl.status != DownloadStatus.failed) {
-                                widget.onOpenDownloads();
-                              } else if (g.isDownloadable) {
-                                widget.downloadManager.enqueueGame(g);
-                              }
-                            },
-                          );
+                        _StoreChip(
+                          label: 'Yıl',
+                          selected: q.sortBy == StoreSortBy.newestYear,
+                          onTap: () => widget.catalogService.updateQuery(
+                              q.copyWith(sortBy: StoreSortBy.newestYear)),
+                        ),
+                        _StoreChip(
+                          label: 'A - Z',
+                          selected: q.sortBy == StoreSortBy.titleAsc,
+                          onTap: () => widget.catalogService.updateQuery(
+                              q.copyWith(sortBy: StoreSortBy.titleAsc)),
+                        ),
+                        const SizedBox(width: 8),
+                        _StoreChip(
+                          label: 'Sadece İndirilebilir',
+                          selected: q.onlyDownloadable,
+                          onTap: () => widget.catalogService.updateQuery(
+                            q.copyWith(onlyDownloadable: !q.onlyDownloadable),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Text(
+                    '${games.length} OYUN • $activeSources ETKİN KAYNAK',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      letterSpacing: 1.6,
+                      fontWeight: FontWeight.w700,
+                      color: ExonColors.textMuted,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                ])),
+            if (games.isEmpty)
+              SliverToBoxAdapter(
+                  child: Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    const Text(
+                      'Sonuç bulunamadı',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                        color: ExonColors.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Arama terimini veya filtreleri değiştirin.',
+                      style: TextStyle(color: ExonColors.textSecondary),
+                    ),
+                    if (q.hasActiveFilters) ...<Widget>[
+                      const SizedBox(height: 14),
+                      OutlinedButton(
+                        onPressed: () {
+                          _searchCtrl.clear();
+                          widget.catalogService.resetFilters();
                         },
+                        child: const Text('Filtreleri Sıfırla'),
                       ),
+                    ],
+                  ],
+                ),
+              ))
+            else
+              SliverGrid.builder(
+                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                  maxCrossAxisExtent: 280,
+                  mainAxisSpacing: 16,
+                  crossAxisSpacing: 16,
+                  mainAxisExtent: 278,
+                ),
+                itemCount: games.length,
+                itemBuilder: (BuildContext context, int i) {
+                  final GameEntry g = games[i];
+                  // Arka planda otomatik kapak + metadata yukleme
+                  if (g.media.localCoverPath == null &&
+                      g.media.localHeroPath == null) {
+                    widget.mediaService
+                        .hydrateIfNeeded(
+                      g,
+                      languageCode: widget.languageCode,
+                    )
+                        .then((GameMediaCache? cache) {
+                      if (cache != null &&
+                          (cache.localCoverPath != null ||
+                              cache.localHeroPath != null ||
+                              cache.translatedDescriptionTr != null)) {
+                        widget.catalogService.updateGameMedia(g.id, cache);
+                      }
+                    });
+                  }
+                  final DownloadTask? dl =
+                      widget.downloadManager.taskById(g.id);
+                  return _StoreVitrinCard(
+                    game: g,
+                    task: dl,
+                    onTap: () => _activate(g),
+                  );
+                },
               ),
-            ],
-          ),
+          ]),
         );
       },
     );
+  }
+
+  void _activate(GameEntry g) {
+    final dl = widget.downloadManager.taskById(g.id);
+    if (g.isInstalled) {
+      widget.onLaunchGame(g);
+    } else if (dl != null &&
+        dl.status != DownloadStatus.completed &&
+        dl.status != DownloadStatus.failed) {
+      widget.onOpenDownloads();
+    } else if (g.isDownloadable) {
+      widget.downloadManager.enqueueGame(g);
+    } else {
+      widget.onOpenSourcesSettings();
+    }
+  }
+
+  Widget _feature(GameEntry g, bool compact) {
+    final dl = widget.downloadManager.taskById(g.id);
+    final active = dl != null &&
+        dl.status != DownloadStatus.completed &&
+        dl.status != DownloadStatus.failed;
+    return Container(
+        height: compact ? 228 : 272,
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: ExonColors.line)),
+        child: Stack(fit: StackFit.expand, children: [
+          ExonHeroBackdrop(game: g, showMask: false),
+          const DecoratedBox(
+              decoration: BoxDecoration(
+                  gradient: LinearGradient(colors: [
+            Color(0xf20d0f12),
+            Color(0x990d0f12),
+            Color(0x000d0f12)
+          ], stops: [
+            0,
+            .45,
+            .8
+          ]))),
+          Align(
+              alignment: Alignment.centerLeft,
+              child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: compact ? 16 : 32),
+                  child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 480),
+                      child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            ExonBadge(
+                                label:
+                                    'ÖNE ÇIKAN  •  ${PlatformCatalog.byPlatform(g.platform).shortLabel}'),
+                            const SizedBox(height: 10),
+                            Text(g.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                    fontSize: compact ? 24 : 35,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: -.7)),
+                            const SizedBox(height: 8),
+                            Text(g.descriptionForLocale(widget.languageCode),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                    color: ExonColors.textSecondary,
+                                    height: 1.5,
+                                    fontSize: 14)),
+                            const SizedBox(height: 16),
+                            FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: ElevatedButton.icon(
+                                    style: ElevatedButton.styleFrom(
+                                        backgroundColor: ExonColors.textPrimary,
+                                        foregroundColor: ExonColors.bg0),
+                                    onPressed: () => _activate(g),
+                                    icon: Icon(g.isInstalled
+                                        ? Icons.play_arrow
+                                        : active
+                                            ? Icons.downloading
+                                            : g.isDownloadable
+                                                ? Icons.download
+                                                : Icons.source),
+                                    label: Text(g.isInstalled
+                                        ? 'Oyna'
+                                        : active
+                                            ? 'İndirmeleri Aç'
+                                            : g.isDownloadable
+                                                ? 'Kütüphaneye Ekle ve Yükle'
+                                                : 'Kaynakları Aç'))),
+                          ])))),
+        ]));
   }
 }
 
@@ -353,7 +473,8 @@ class _StoreChip extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(999),
-        child: Container(
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
           height: 30,
           padding: const EdgeInsets.symmetric(horizontal: 12),
           decoration: BoxDecoration(
@@ -412,6 +533,7 @@ class _StoreVitrinCard extends StatefulWidget {
 
 class _StoreVitrinCardState extends State<_StoreVitrinCard> {
   bool _hover = false;
+  bool _focus = false;
 
   @override
   Widget build(BuildContext context) {
@@ -423,7 +545,8 @@ class _StoreVitrinCardState extends State<_StoreVitrinCard> {
 
     Color ctaColor = ExonColors.accentText;
     IconData ctaIcon = Icons.download;
-    String ctaText = 'İndir ve Yükle';
+    String ctaText =
+        widget.game.isDownloadable ? 'İndir ve Yükle' : 'Kaynakları Aç';
     if (widget.game.isInstalled) {
       ctaColor = ExonColors.ok;
       ctaIcon = Icons.play_arrow;
@@ -434,110 +557,150 @@ class _StoreVitrinCardState extends State<_StoreVitrinCard> {
       ctaText = 'İndiriliyor (%${(t.progress * 100).round()})';
     }
 
-    return MouseRegion(
-      onEnter: (_) => setState(() => _hover = true),
-      onExit: (_) => setState(() => _hover = false),
-      child: InkWell(
-        onTap: widget.onTap,
-        borderRadius: BorderRadius.circular(10),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 160),
-          decoration: BoxDecoration(
-            color: ExonColors.surface,
+    final highlighted = _hover || _focus;
+    return TweenAnimationBuilder<double>(
+        tween: Tween(end: highlighted ? -3 : 0),
+        duration: const Duration(milliseconds: 180),
+        curve: const Cubic(.2, .7, .2, 1),
+        builder: (_, dy, child) =>
+            Transform.translate(offset: Offset(0, dy), child: child),
+        child: MouseRegion(
+          onEnter: (_) => setState(() => _hover = true),
+          onExit: (_) => setState(() => _hover = false),
+          child: InkWell(
+            onFocusChange: (v) => setState(() => _focus = v),
+            onTap: widget.onTap,
             borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-              color: _hover ? ExonColors.accent : ExonColors.line,
-              width: _hover ? 1.5 : 1,
-            ),
-            boxShadow: _hover
-                ? const <BoxShadow>[
-                    BoxShadow(
-                      color: ExonColors.accentRing,
-                      spreadRadius: 3,
-                    ),
-                  ]
-                : null,
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              AspectRatio(
-                aspectRatio: 16 / 9,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: <Widget>[
-                    ExonHeroBackdrop(game: widget.game, showMask: false),
-                    Positioned(
-                      left: 10,
-                      top: 10,
-                      child: ExonBadge(label: spec.shortLabel),
-                    ),
-                  ],
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 150),
+              decoration: BoxDecoration(
+                color: ExonColors.surface,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: highlighted ? ExonColors.accent : ExonColors.line,
+                  width: highlighted ? 1.5 : 1,
                 ),
+                boxShadow: highlighted
+                    ? const <BoxShadow>[
+                        BoxShadow(
+                          color: ExonColors.accentRing,
+                          spreadRadius: 3,
+                        ),
+                      ]
+                    : null,
               ),
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Text(
-                        widget.game.title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                          color: ExonColors.textPrimary,
+              clipBehavior: Clip.antiAlias,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  AspectRatio(
+                    aspectRatio: 16 / 9,
+                    child: ClipRect(
+                        child: Stack(
+                      fit: StackFit.expand,
+                      children: <Widget>[
+                        AnimatedScale(
+                            scale: highlighted ? 1.04 : 1,
+                            duration: const Duration(milliseconds: 400),
+                            curve: const Cubic(.2, .7, .2, 1),
+                            child: ExonHeroBackdrop(
+                                game: widget.game, showMask: false)),
+                        Positioned(
+                          left: 10,
+                          top: 10,
+                          child: ExonBadge(label: spec.shortLabel),
                         ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '${widget.game.genre} • ${widget.game.year} • ${widget.game.developer}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 11.5,
-                          color: ExonColors.textMuted,
-                        ),
-                      ),
-                      const Spacer(),
-                      if (activeDl) ...<Widget>[
-                        LinearProgressIndicator(
-                          value: t.progress,
-                          minHeight: 3,
-                          backgroundColor: ExonColors.line,
-                          valueColor: const AlwaysStoppedAnimation<Color>(
-                            ExonColors.warn,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
                       ],
-                      FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Row(
-                            children: <Widget>[
-                              Icon(ctaIcon, size: 16, color: ctaColor),
-                              const SizedBox(width: 6),
-                              Text(
-                                ctaText,
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: ctaColor,
-                                ),
-                              ),
-                            ],
-                          )),
-                    ],
+                    )),
                   ),
-                ),
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text(
+                            widget.game.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                              color: ExonColors.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            '${widget.game.genre} • ${widget.game.year} • ${widget.game.developer}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              color: ExonColors.textMuted,
+                            ),
+                          ),
+                          const Spacer(),
+                          if (!activeDl)
+                            Padding(
+                                padding: const EdgeInsets.only(bottom: 6),
+                                child: Row(children: [
+                                  const Flexible(
+                                      child: FittedBox(
+                                          fit: BoxFit.scaleDown,
+                                          child: Text('Popülerlik',
+                                              style: TextStyle(
+                                                  fontSize: 11,
+                                                  color:
+                                                      ExonColors.textMuted)))),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                      child: LinearProgressIndicator(
+                                          value: (widget.game.popularity / 100)
+                                              .clamp(0.0, 1.0),
+                                          minHeight: 4,
+                                          color: ExonColors.accent,
+                                          backgroundColor: ExonColors.line)),
+                                  const SizedBox(width: 8),
+                                  Text('${widget.game.popularity}',
+                                      style: const TextStyle(
+                                          fontSize: 11,
+                                          color: ExonColors.textMuted))
+                                ])),
+                          if (activeDl) ...<Widget>[
+                            LinearProgressIndicator(
+                              value: t.progress,
+                              minHeight: 3,
+                              backgroundColor: ExonColors.line,
+                              valueColor: const AlwaysStoppedAnimation<Color>(
+                                ExonColors.warn,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                          ],
+                          FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Row(
+                                children: <Widget>[
+                                  Icon(ctaIcon, size: 16, color: ctaColor),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    ctaText,
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: ctaColor,
+                                    ),
+                                  ),
+                                ],
+                              )),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
-        ),
-      ),
-    );
+        ));
   }
 }

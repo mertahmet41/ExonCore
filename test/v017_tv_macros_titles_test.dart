@@ -76,8 +76,13 @@ void main() {
     // Hic fare tiklamasi olmadan yalnizca TV kumandasi OK (DPAD_CENTER / select) tusu ile secim
     await tester.runAsync(() async {
       await tester.sendKeyEvent(LogicalKeyboardKey.select);
-      await Future<void>.delayed(const Duration(milliseconds: 50));
     });
+    // Allow real profile I/O and Flutter's test microtasks to progress together.
+    for (var i = 0; !chosen && i < 100; i++) {
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pump();
+    }
     await tester.pumpAndSettle();
 
     expect(chosen, isTrue);

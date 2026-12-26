@@ -47,8 +47,10 @@ class _LogoPainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = size.width * 0.085
       ..strokeCap = StrokeCap.square;
-    canvas.drawLine(Offset(w * 0.33, h * 0.34), Offset(w * 0.67, h * 0.66), xPaint);
-    canvas.drawLine(Offset(w * 0.67, h * 0.34), Offset(w * 0.33, h * 0.66), xPaint);
+    canvas.drawLine(
+        Offset(w * 0.33, h * 0.34), Offset(w * 0.67, h * 0.66), xPaint);
+    canvas.drawLine(
+        Offset(w * 0.67, h * 0.34), Offset(w * 0.33, h * 0.66), xPaint);
   }
 
   @override
@@ -451,6 +453,10 @@ class ExonPlatformBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (spec.platform != ExonPlatform.c64) {
+      return Image.asset('assets/platforms/${spec.dirName}.png',
+          fit: BoxFit.cover, semanticLabel: spec.shortLabel);
+    }
     final double hue = _hueForGame(spec.dirName, spec.platform);
     final int pat = spec.platform.index % 6;
     return Stack(
@@ -505,6 +511,8 @@ class _ArtPatternPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final Rect rect = Offset.zero & size;
+    canvas.save();
+    canvas.clipRect(rect);
     final Paint bg = Paint()
       ..shader = LinearGradient(
         begin: Alignment.topLeft,
@@ -548,7 +556,9 @@ class _ArtPatternPainter extends CustomPainter {
       case 1: // diagonal stripes
         final double w = isWide ? 52 : 24;
         final Paint fill = Paint()..color = _hsl(hue, 0.42, 0.72, 0.07);
-        for (double x = -size.height; x < size.width + size.height; x += w * 2) {
+        for (double x = -size.height;
+            x < size.width + size.height;
+            x += w * 2) {
           final Path p = Path()
             ..moveTo(x, 0)
             ..lineTo(x + w, 0)
@@ -605,7 +615,8 @@ class _ArtPatternPainter extends CustomPainter {
         for (double y = -r; y < r; y += (isWide ? 9 : 5)) {
           final double hw = math.sqrt(math.max(0, r * r - y * y));
           canvas.drawRect(
-            Rect.fromLTWH(center.dx - hw, center.dy + y, hw * 2, isWide ? 4.5 : 2.5),
+            Rect.fromLTWH(
+                center.dx - hw, center.dy + y, hw * 2, isWide ? 4.5 : 2.5),
             bar,
           );
         }
@@ -623,11 +634,13 @@ class _ArtPatternPainter extends CustomPainter {
         }
         for (int k = 0; k < 5; k++) {
           canvas.drawRect(
-            Rect.fromLTWH(center.dx - 40 + k * b, center.dy + (k % 2) * b, b - 2, b - 2),
+            Rect.fromLTWH(
+                center.dx - 40 + k * b, center.dy + (k % 2) * b, b - 2, b - 2),
             Paint()..color = _hsl(hue, 0.56, 0.56, 0.75),
           );
         }
     }
+    canvas.restore();
   }
 
   @override

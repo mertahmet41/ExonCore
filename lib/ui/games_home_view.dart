@@ -44,6 +44,34 @@ class GamesHomeView extends StatefulWidget {
 
 class _GamesHomeViewState extends State<GamesHomeView> {
   String? _selectedGameId;
+  List<_HomeRow>? _rows;
+  void _invalidateRows() => _rows = null;
+  @override
+  void initState() {
+    super.initState();
+    widget.catalogService.addListener(_invalidateRows);
+    widget.profileService.addListener(_invalidateRows);
+  }
+
+  @override
+  void didUpdateWidget(covariant GamesHomeView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.catalogService != widget.catalogService ||
+        oldWidget.profileService != widget.profileService) {
+      oldWidget.catalogService.removeListener(_invalidateRows);
+      oldWidget.profileService.removeListener(_invalidateRows);
+      widget.catalogService.addListener(_invalidateRows);
+      widget.profileService.addListener(_invalidateRows);
+      _invalidateRows();
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.catalogService.removeListener(_invalidateRows);
+    widget.profileService.removeListener(_invalidateRows);
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -61,20 +89,19 @@ class _GamesHomeViewState extends State<GamesHomeView> {
           );
         }
 
+        final profile = widget.profileService.activeProfile;
+        final rows = _rows ??= _buildRows(all, profile);
         final GameEntry heroGame = all.firstWhere(
           (GameEntry g) => g.id == _selectedGameId,
-          orElse: () => all.first,
+          orElse: () => rows.first.games.first,
         );
         final PlatformSpec spec = PlatformCatalog.byPlatform(heroGame.platform);
         final DownloadTask? dl = widget.downloadManager.taskById(heroGame.id);
-        final UserProfile? profile = widget.profileService.activeProfile;
+
         final int accountSec =
             widget.profileService.playSecondsForActiveProfile(heroGame.id);
-        final int totalSec = widget.profileService
-            .totalPlaySecondsAcrossAllProfiles(heroGame.id);
+        final lastPlayed = profile?.gameStats[heroGame.id]?.lastPlayedAt;
         final bool isFav = profile?.gameStats[heroGame.id]?.isFavorite == true;
-
-        final List<_HomeRow> rows = _buildRows(all, profile);
 
         final compact = MediaQuery.sizeOf(context).width < 700;
         final inset = compact ? 16.0 : 48.0;
@@ -159,11 +186,11 @@ class _GamesHomeViewState extends State<GamesHomeView> {
                               _HeroMetaItem(
                                 icon: Icons.schedule,
                                 text:
-                                    'Bu Hesap: ${formatPlayDuration(accountSec)}',
+                                    'Son oynama: ${lastPlayedLabel(lastPlayed)}',
                               ),
                               _HeroMetaItem(
                                 icon: Icons.sports_esports,
-                                text: 'Toplam: ${formatPlayDuration(totalSec)}',
+                                text: formatPlayDuration(accountSec),
                               ),
                               _HeroMetaItem(
                                 icon: Icons.folder_outlined,
@@ -289,8 +316,7 @@ class _GamesHomeViewState extends State<GamesHomeView> {
                               scrollDirection: Axis.horizontal,
                               padding:
                                   EdgeInsets.fromLTRB(inset, 16, inset, 24),
-                              itemCount:
-                                  row.games.length > 40 ? 40 : row.games.length,
+                              itemCount: row.games.length,
                               separatorBuilder: (_, __) =>
                                   const SizedBox(width: 16),
                               itemBuilder: (BuildContext context, int i) {
@@ -335,27 +361,29 @@ class _GamesHomeViewState extends State<GamesHomeView> {
 
   List<_HomeRow> _buildRows(List<GameEntry> all, UserProfile? profile) {
     final List<_HomeRow> out = <_HomeRow>[];
-    final List<GameEntry> installed =
-        all.where((GameEntry g) => g.isInstalled).toList();
-    if (installed.isNotEmpty) {
-      out.add(_HomeRow('Yüklü Oyunların', installed));
+    final recent = all
+        .where((g) => profile?.gameStats[g.id]?.lastPlayedAt != null)
+        .toList()
+      ..sort((a, b) => profile!.gameStats[b.id]!.lastPlayedAt!
+          .compareTo(profile.gameStats[a.id]!.lastPlayedAt!));
+    if (recent.isNotEmpty) out.add(_HomeRow('Son Oynananlar', recent));
+    final sorted = all.toList()..sort((a, b) => a.title.compareTo(b.title));
+    void addRow(String title, bool Function(GameEntry) accepts) {
+      final games = sorted.where(accepts).toList();
+      if (games.isNotEmpty) out.add(_HomeRow(title, games));
     }
-    final List<GameEntry> favs = all
-        .where((GameEntry g) => profile?.gameStats[g.id]?.isFavorite == true)
-        .toList();
-    if (favs.isNotEmpty) {
-      out.add(_HomeRow('Favoriler', favs));
-    }
-    final List<GameEntry> arcade = all
-        .where((GameEntry g) =>
+
+    addRow('Favoriler', (g) => profile?.gameStats[g.id]?.isFavorite == true);
+    addRow(
+        'Arcade Klasikleri',
+        (g) =>
             g.platform == ExonPlatform.arcade ||
-            g.platform == ExonPlatform.atari ||
-            g.platform == ExonPlatform.c64)
-        .toList();
-    if (arcade.isNotEmpty) {
-      out.add(_HomeRow('Arcade, Atari ve C64 Klasikleri', arcade));
-    }
-    out.add(_HomeRow('Eklenen Kaynaklardaki Oyunlar', all));
+            g.platform == ExonPlatform.atari);
+    addRow(
+        'Taşınabilir Efsaneler',
+        (g) =>
+            g.platform == ExonPlatform.gba || g.platform == ExonPlatform.psp);
+    out.add(_HomeRow('Kütüphanendeki Tüm Oyunlar', sorted));
     return out;
   }
 }
@@ -378,10 +406,10 @@ class _HeroMetaItem extends StatelessWidget {
       children: <Widget>[
         Icon(icon, size: 15, color: ExonColors.textSecondary),
         const SizedBox(width: 6),
-        Text(
-          text,
-          style: const TextStyle(fontSize: 13, color: ExonColors.textSecondary),
-        ),
+        Flexible(
+            child: Text(text,
+                style: const TextStyle(
+                    fontSize: 13, color: ExonColors.textSecondary))),
       ],
     );
   }
@@ -446,7 +474,7 @@ class _GamePosterCardState extends State<_GamePosterCard> {
               children: <Widget>[
                 Expanded(
                   child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 160),
+                    duration: const Duration(milliseconds: 150),
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(6),
                       border: Border.all(

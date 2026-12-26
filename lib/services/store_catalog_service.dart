@@ -632,7 +632,7 @@ class StoreCatalogService extends ChangeNotifier {
       if (q.platform != null && g.platform != q.platform) return false;
       if (q.genre != null &&
           q.genre!.isNotEmpty &&
-          g.genre.toLowerCase() != q.genre!.toLowerCase()) {
+          g.genre.trim().toLowerCase() != q.genre!.trim().toLowerCase()) {
         return false;
       }
       if (q.year != null && g.year != q.year) return false;

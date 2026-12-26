@@ -424,14 +424,29 @@ class _LibraryViewState extends State<LibraryView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          // Genis Hero Banner (mockup .ld-banner, 260px)
+          // Genis Hero Banner (mockup .ld-banner, 20rem)
           SizedBox(
-            height: 260,
+            height: MediaQuery.sizeOf(context).width < 800 ? 220 : 320,
             width: double.infinity,
             child: Stack(
               fit: StackFit.expand,
               children: <Widget>[
-                ExonHeroBackdrop(game: g),
+                ExonHeroBackdrop(game: g, showMask: false),
+                const DecoratedBox(
+                    decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                            begin: Alignment.bottomCenter,
+                            end: Alignment.topCenter,
+                            stops: [
+                      .02,
+                      .55,
+                      1
+                    ],
+                            colors: [
+                      Color(0xff0d0f12),
+                      Color(0x590d0f12),
+                      Color(0x1a0d0f12)
+                    ]))),
                 Positioned(
                   left: 36,
                   right: 36,
@@ -464,8 +479,11 @@ class _LibraryViewState extends State<LibraryView> {
                       const SizedBox(height: 10),
                       Text(
                         g.title,
-                        style: const TextStyle(
-                          fontSize: 36,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize:
+                              MediaQuery.sizeOf(context).width < 800 ? 26 : 40,
                           fontWeight: FontWeight.w800,
                           letterSpacing: -0.6,
                           color: ExonColors.textPrimary,
@@ -479,6 +497,7 @@ class _LibraryViewState extends State<LibraryView> {
           ),
           // Aksiyon Bari (mockup .ld-actionbar)
           Container(
+            width: double.infinity,
             padding: const EdgeInsets.symmetric(horizontal: 36, vertical: 18),
             decoration: const BoxDecoration(
               color: ExonColors.bg1,
@@ -522,7 +541,11 @@ class _LibraryViewState extends State<LibraryView> {
                     icon: const Icon(Icons.download, size: 18),
                     label: const Text('Yükle'),
                   ),
-                _ActionStat('BU HESAP', formatPlayDuration(accountSec)),
+                _ActionStat('OYNAMA SÜRESİ', formatPlayDuration(accountSec)),
+                _ActionStat(
+                    'SON OYNAMA',
+                    lastPlayedLabel(
+                        activeProfile?.gameStats[g.id]?.lastPlayedAt)),
                 _ActionStat('TOPLAM SÜRE', formatPlayDuration(totalSec)),
                 _ActionStat('BOYUT', _fmtSize(g.sizeBytes)),
                 OutlinedButton.icon(

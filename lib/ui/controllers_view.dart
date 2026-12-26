@@ -26,6 +26,8 @@ class ControllersView extends StatefulWidget {
 class _ControllersViewState extends State<ControllersView> {
   String _selectedSlotId = 'p1';
   String? _assigningBtnId;
+  bool _sequential = false;
+  bool _liveTest = false;
   String? _lastHitBtnId;
   String? _lastHitKey;
 
@@ -63,12 +65,20 @@ class _ControllersViewState extends State<ControllersView> {
 
     if (_assigningBtnId != null) {
       if (event.logicalKey == LogicalKeyboardKey.escape) {
-        setState(() => _assigningBtnId = null);
+        setState(() {
+          _assigningBtnId = null;
+          _sequential = false;
+        });
         return true;
       }
       final String targetBtn = _assigningBtnId!;
       setState(() {
-        _assigningBtnId = null;
+        final defs = ControllerService.buttonsForMode(slot.mode);
+        final next = defs.indexWhere((b) => b.id == targetBtn) + 1;
+        _assigningBtnId = _sequential && next > 0 && next < defs.length
+            ? defs[next].id
+            : null;
+        if (_assigningBtnId == null) _sequential = false;
         _lastHitBtnId = targetBtn;
         _lastHitKey = keyLabel;
       });
@@ -80,6 +90,10 @@ class _ControllersViewState extends State<ControllersView> {
       return true;
     }
 
+    if (_liveTest && event.logicalKey == LogicalKeyboardKey.escape) {
+      setState(() => _liveTest = false);
+      return true;
+    }
     // Canli giris testi
     for (final ControlButtonDef b
         in ControllerService.buttonsForMode(slot.mode)) {
@@ -89,7 +103,7 @@ class _ControllersViewState extends State<ControllersView> {
           _lastHitBtnId = b.id;
           _lastHitKey = keyLabel;
         });
-        return false;
+        return _liveTest;
       }
     }
     return false;
@@ -144,7 +158,10 @@ class _ControllersViewState extends State<ControllersView> {
                   ],
                   onChanged: (mode) {
                     if (mode == null) return;
-                    setState(() => _assigningBtnId = null);
+                    setState(() {
+                      _assigningBtnId = null;
+                      _sequential = false;
+                    });
                     widget.controllerService.setSlotMode(slot.id, mode);
                   }),
             SizedBox(height: 220, child: _diagram(slot)),
@@ -155,12 +172,18 @@ class _ControllersViewState extends State<ControllersView> {
                   trailing: Text(_assigningBtnId == b.id
                       ? 'Tuş bekleniyor…'
                       : slot.bindings[b.id] ?? b.defaultKey),
-                  onTap: () => setState(() => _assigningBtnId = b.id)),
+                  onTap: () => setState(() {
+                        _assigningBtnId = b.id;
+                        _sequential = false;
+                      })),
             OutlinedButton.icon(
                 icon: const Icon(Icons.restart_alt),
                 label: const Text('Sıfırla'),
                 onPressed: () {
-                  setState(() => _assigningBtnId = null);
+                  setState(() {
+                    _assigningBtnId = null;
+                    _sequential = false;
+                  });
                   widget.controllerService.resetSlotDefaults(slot.id);
                 }),
           ]);
@@ -170,13 +193,14 @@ class _ControllersViewState extends State<ControllersView> {
           children: <Widget>[
             // Sol: 5 Gamepad + 2 TV Kumandasi slotlari
             Container(
-              width: 280,
+              width: 296,
               decoration: const BoxDecoration(
                 color: ExonColors.bg1,
                 border: Border(right: BorderSide(color: ExonColors.line)),
               ),
               child: ListView(
-                padding: const EdgeInsets.all(14),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
                 children: <Widget>[
                   const Padding(
                     padding: EdgeInsets.fromLTRB(4, 4, 4, 8),
@@ -197,7 +221,7 @@ class _ControllersViewState extends State<ControllersView> {
                   const Padding(
                     padding: EdgeInsets.fromLTRB(4, 14, 4, 8),
                     child: Text(
-                      'TV KUMANDALARI (1-2)',
+                      'TV / TV BOX KUMANDALARI (1–2)',
                       style: TextStyle(
                         fontSize: 10.5,
                         letterSpacing: 1.4,
@@ -216,7 +240,7 @@ class _ControllersViewState extends State<ControllersView> {
             // Sag: Mod Secimi + Canli Vektor Sema + Tus Esleme Listesi
             Expanded(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(32, 24, 32, 24),
+                padding: const EdgeInsets.fromLTRB(32, 20, 32, 24),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
@@ -255,6 +279,7 @@ class _ControllersViewState extends State<ControllersView> {
                               border: Border.all(color: ExonColors.line),
                             ),
                             child: Row(
+                              mainAxisSize: MainAxisSize.min,
                               children: <Widget>[
                                 _modeSwitchBtn(
                                   label: 'Modern Gamepad',
@@ -262,7 +287,10 @@ class _ControllersViewState extends State<ControllersView> {
                                   selected: slot.mode ==
                                       ControllerLayoutMode.modernGamepad,
                                   onTap: () {
-                                    setState(() => _assigningBtnId = null);
+                                    setState(() {
+                                      _assigningBtnId = null;
+                                      _sequential = false;
+                                    });
                                     widget.controllerService.setSlotMode(
                                       slot.id,
                                       ControllerLayoutMode.modernGamepad,
@@ -276,7 +304,10 @@ class _ControllersViewState extends State<ControllersView> {
                                   selected: slot.mode ==
                                       ControllerLayoutMode.classicArcade,
                                   onTap: () {
-                                    setState(() => _assigningBtnId = null);
+                                    setState(() {
+                                      _assigningBtnId = null;
+                                      _sequential = false;
+                                    });
                                     widget.controllerService.setSlotMode(
                                       slot.id,
                                       ControllerLayoutMode.classicArcade,
@@ -290,7 +321,10 @@ class _ControllersViewState extends State<ControllersView> {
                                   selected: slot.mode ==
                                       ControllerLayoutMode.keyboardPc,
                                   onTap: () {
-                                    setState(() => _assigningBtnId = null);
+                                    setState(() {
+                                      _assigningBtnId = null;
+                                      _sequential = false;
+                                    });
                                     widget.controllerService.setSlotMode(
                                       slot.id,
                                       ControllerLayoutMode.keyboardPc,
@@ -305,15 +339,6 @@ class _ControllersViewState extends State<ControllersView> {
                             label: 'TV Kumandası (D-Pad) Modu',
                             tone: PillTone.accent,
                           ),
-                        const SizedBox(width: 10),
-                        OutlinedButton.icon(
-                          onPressed: () {
-                            setState(() => _assigningBtnId = null);
-                            widget.controllerService.resetSlotDefaults(slot.id);
-                          },
-                          icon: const Icon(Icons.restart_alt, size: 16),
-                          label: const Text('Sıfırla'),
-                        ),
                       ],
                     ),
                     const SizedBox(height: 18),
@@ -361,7 +386,9 @@ class _ControllersViewState extends State<ControllersView> {
                                       ExonStatusPill(
                                         label: _assigningBtnId != null
                                             ? 'Tuş Bekleniyor'
-                                            : 'Canlı Test Hazır',
+                                            : _liveTest
+                                                ? 'Canlı Test Açık'
+                                                : 'Canlı Test Hazır',
                                         tone: _assigningBtnId != null
                                             ? PillTone.accent
                                             : PillTone.ok,
@@ -395,6 +422,50 @@ class _ControllersViewState extends State<ControllersView> {
                                       ),
                                     ),
                                   ),
+                                  const SizedBox(height: 14),
+                                  FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: Row(spacing: 8, children: [
+                                        OutlinedButton.icon(
+                                            onPressed: () => setState(() {
+                                                  _liveTest = !_liveTest;
+                                                  _assigningBtnId = null;
+                                                  _sequential = false;
+                                                }),
+                                            icon: const Icon(Icons.bolt,
+                                                size: 16),
+                                            label: Text(_liveTest
+                                                ? 'Testi Bitir'
+                                                : 'Canlı Giriş Testi')),
+                                        OutlinedButton.icon(
+                                            onPressed: defs.isEmpty
+                                                ? null
+                                                : () => setState(() {
+                                                      _assigningBtnId =
+                                                          defs.first.id;
+                                                      _sequential = true;
+                                                      _liveTest = false;
+                                                    }),
+                                            icon: const Icon(
+                                                Icons.format_list_numbered,
+                                                size: 16),
+                                            label: const Text(
+                                                'Sırayla Tümünü Ata')),
+                                        TextButton.icon(
+                                            onPressed: () {
+                                              setState(() {
+                                                _assigningBtnId = null;
+                                                _sequential = false;
+                                                _liveTest = false;
+                                              });
+                                              widget.controllerService
+                                                  .resetSlotDefaults(slot.id);
+                                            },
+                                            icon: const Icon(Icons.restart_alt,
+                                                size: 16),
+                                            label: const Text(
+                                                'Varsayılana Sıfırla'))
+                                      ])),
                                 ],
                               ),
                             ),
@@ -423,7 +494,10 @@ class _ControllersViewState extends State<ControllersView> {
                                   final bool hit = _lastHitBtnId == b.id;
                                   return InkWell(
                                     onTap: () {
-                                      setState(() => _assigningBtnId = b.id);
+                                      setState(() {
+                                        _assigningBtnId = b.id;
+                                        _sequential = false;
+                                      });
                                     },
                                     borderRadius: BorderRadius.circular(6),
                                     child: Container(
@@ -444,7 +518,9 @@ class _ControllersViewState extends State<ControllersView> {
                                       ),
                                       child: Row(
                                         children: <Widget>[
-                                          Container(
+                                          AnimatedContainer(
+                                            duration: const Duration(
+                                                milliseconds: 120),
                                             width: 44,
                                             height: 28,
                                             alignment: Alignment.center,
@@ -630,9 +706,13 @@ class _ControllersViewState extends State<ControllersView> {
       ControllerLayoutMode.tvRemoteDpad => 'remote',
       _ => 'modern',
     };
-    return SvgPicture.asset('assets/controllers/$name.svg',
-        colorMapper:
-            hit == null ? null : _ButtonColor(hit, _assigningBtnId != null));
+    return AnimatedSwitcher(
+        duration: const Duration(milliseconds: 120),
+        child: SvgPicture.asset('assets/controllers/$name.svg',
+            key: ValueKey((name, hit, _assigningBtnId)),
+            colorMapper: hit == null
+                ? null
+                : _ButtonColor(hit, _assigningBtnId != null)));
   }
 
   Widget _modeSwitchBtn({

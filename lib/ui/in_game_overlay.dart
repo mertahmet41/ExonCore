@@ -234,7 +234,7 @@ class _InGameOverlayState extends State<InGameOverlay> {
         TextEditingController(text: 'D, DR, R+Y');
     String? error;
 
-    await showDialog<void>(
+    await showExonDialog<void>(
       context: context,
       builder: (BuildContext ctx) {
         return StatefulBuilder(

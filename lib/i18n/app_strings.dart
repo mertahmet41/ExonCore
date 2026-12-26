@@ -34,15 +34,14 @@ class AppStrings {
   String get install => isEn ? 'Install' : 'Yükle';
   String get favorite => isEn ? 'Favorite' : 'Favori';
   String get searchOnline => isEn ? 'Search Online' : 'Çevrimiçi Ara';
-  String get settingsGeneral => isEn ? 'General & Language' : 'Genel ve Dil';
-  String get settingsDisplay => isEn ? 'Display & Video' : 'Ekran ve Görüntü';
+  String get settingsGeneral => isEn ? 'General & Language' : 'Genel ve Arayüz';
+  String get settingsDisplay =>
+      isEn ? 'Display & Video' : 'Görüntü ve Performans';
   String get settingsSources =>
       isEn ? 'ROM Sources & Catalog' : 'ROM Kaynakları ve Katalog';
   String get settingsCores => isEn ? 'System Cores' : 'Sistem Çekirdekleri';
-  String get settingsStorage =>
-      isEn ? 'Storage & Cache' : 'Depolama ve Önbellek';
-  String get settingsUpdates =>
-      isEn ? 'Updates & System' : 'Güncelleme ve Sistem';
+  String get settingsStorage => isEn ? 'Storage & Cache' : 'Depolama';
+  String get settingsUpdates => isEn ? 'Updates & System' : 'Sistem ve Mimari';
 
   String get quickMenuResume => isEn ? 'Resume Game' : 'Oyuna Devam Et';
   String get quickMenuSave =>

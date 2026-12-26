@@ -160,3 +160,31 @@ class ExonEntrance extends StatelessWidget {
     );
   }
 }
+
+Future<T?> showExonDialog<T>(
+    {required BuildContext context, required WidgetBuilder builder}) {
+  return showGeneralDialog<T>(
+      context: context,
+      barrierDismissible: true,
+      barrierColor: const Color(0x99000000),
+      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+      transitionDuration: Duration(
+          milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 250),
+      pageBuilder: (ctx, _, __) => SafeArea(child: Builder(builder: builder)),
+      transitionBuilder: (ctx, anim, _, child) {
+        final t = const Cubic(.2, .7, .2, 1).transform(anim.value);
+        return Opacity(
+            opacity: const Interval(0, .8).transform(anim.value),
+            child: Transform.scale(scale: .96 + .04 * t, child: child));
+      });
+}
+
+String lastPlayedLabel(DateTime? date) {
+  if (date == null) return 'Henüz oynanmadı';
+  final elapsed = DateTime.now().difference(date);
+  if (elapsed.inMinutes < 1) return 'Az önce';
+  if (elapsed.inMinutes < 60) return '${elapsed.inMinutes} dk önce';
+  if (elapsed.inHours < 24) return '${elapsed.inHours} saat önce';
+  if (elapsed.inDays == 1) return 'Dün';
+  return '${elapsed.inDays} gün önce';
+}

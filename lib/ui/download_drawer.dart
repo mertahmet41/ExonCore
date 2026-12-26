@@ -126,21 +126,29 @@ class DownloadDrawerSheet extends StatelessWidget {
                                   ],
                                 ),
                                 const SizedBox(height: 8),
-                                LinearProgressIndicator(
-                                  value: t.totalBytes == 0 &&
-                                          t.status == DownloadStatus.downloading
-                                      ? null
-                                      : t.progress,
-                                  minHeight: 4,
-                                  backgroundColor: ExonColors.line,
-                                  valueColor: AlwaysStoppedAnimation<Color>(
-                                    t.status == DownloadStatus.completed
-                                        ? ExonColors.ok
-                                        : t.status == DownloadStatus.failed
-                                            ? ExonColors.err
-                                            : ExonColors.warn,
-                                  ),
-                                ),
+                                TweenAnimationBuilder<double>(
+                                    key: ValueKey(t.id),
+                                    tween: Tween(end: t.progress),
+                                    duration: const Duration(milliseconds: 250),
+                                    builder: (_, value, __) =>
+                                        LinearProgressIndicator(
+                                          value: t.totalBytes == 0 &&
+                                                  t.status ==
+                                                      DownloadStatus.downloading
+                                              ? null
+                                              : value,
+                                          minHeight: 4,
+                                          backgroundColor: ExonColors.line,
+                                          valueColor:
+                                              AlwaysStoppedAnimation<Color>(
+                                            t.status == DownloadStatus.completed
+                                                ? ExonColors.ok
+                                                : t.status ==
+                                                        DownloadStatus.failed
+                                                    ? ExonColors.err
+                                                    : ExonColors.warn,
+                                          ),
+                                        )),
                                 if (t.errorMessage != null) ...<Widget>[
                                   const SizedBox(height: 6),
                                   Text(

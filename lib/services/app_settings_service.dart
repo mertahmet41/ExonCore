@@ -33,6 +33,8 @@ class AppSettings {
     this.windowResolution = '1280x720',
     this.autoSaveOnExit = true,
     this.autoCoreDownload = true,
+    this.uiProfile = '',
+    this.uiScale = '',
     this.notificationsEnabled = true,
   });
 
@@ -44,6 +46,8 @@ class AppSettings {
   final String windowResolution;
   final bool autoSaveOnExit;
   final bool autoCoreDownload;
+  final String uiProfile;
+  final String uiScale;
   final bool notificationsEnabled;
 
   AppSettings copyWith({
@@ -55,6 +59,8 @@ class AppSettings {
     String? windowResolution,
     bool? autoSaveOnExit,
     bool? autoCoreDownload,
+    String? uiProfile,
+    String? uiScale,
     bool? notificationsEnabled,
   }) {
     return AppSettings(
@@ -66,6 +72,8 @@ class AppSettings {
       windowResolution: windowResolution ?? this.windowResolution,
       autoSaveOnExit: autoSaveOnExit ?? this.autoSaveOnExit,
       autoCoreDownload: autoCoreDownload ?? this.autoCoreDownload,
+      uiProfile: uiProfile ?? this.uiProfile,
+      uiScale: uiScale ?? this.uiScale,
       notificationsEnabled: notificationsEnabled ?? this.notificationsEnabled,
     );
   }
@@ -79,6 +87,8 @@ class AppSettings {
         'windowResolution': windowResolution,
         'autoSaveOnExit': autoSaveOnExit,
         'autoCoreDownload': autoCoreDownload,
+        'uiProfile': uiProfile,
+        'uiScale': uiScale,
         'notificationsEnabled': notificationsEnabled,
       };
 
@@ -101,6 +111,8 @@ class AppSettings {
       windowResolution: (json['windowResolution'] as String?) ?? '1280x720',
       autoSaveOnExit: (json['autoSaveOnExit'] as bool?) ?? true,
       autoCoreDownload: (json['autoCoreDownload'] as bool?) ?? true,
+      uiProfile: (json['uiProfile'] as String?) ?? '',
+      uiScale: (json['uiScale'] as String?) ?? '',
       notificationsEnabled: (json['notificationsEnabled'] as bool?) ?? true,
     );
   }
