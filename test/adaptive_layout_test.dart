@@ -1,5 +1,8 @@
 import 'dart:io';
 import 'package:exoncore/ui/in_game_overlay.dart';
+import 'package:exoncore/ui/download_drawer.dart';
+import 'package:exoncore/ui/widgets/exon_art.dart';
+import 'package:exoncore/models/download_task.dart';
 import 'package:exoncore/config/build_target.dart';
 import 'package:exoncore/i18n/app_strings.dart';
 import 'package:exoncore/services/app_settings_service.dart';
@@ -22,6 +25,22 @@ import 'package:exoncore/ui/games_home_view.dart';
 import 'package:exoncore/ui/store_preview_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+class _FailedDownloads extends DownloadManager {
+  _FailedDownloads(StoragePaths paths) : super(paths: paths);
+  @override
+  List<DownloadTask> get queue => const [
+        DownloadTask(
+            id: 'game',
+            type: DownloadItemType.rom,
+            title: 'A very long game title for the download queue',
+            platform: ExonPlatform.nes,
+            url: '',
+            targetPath: '',
+            status: DownloadStatus.failed,
+            errorMessage: 'Kaynak bir web sayfası gönderdi.')
+      ];
+}
 
 void main() {
   test('Arayüz profili, ölçek ve bildirim ayarları kalıcı', () {
@@ -102,7 +121,10 @@ void main() {
                   ? ExonBuildTarget.tv
                   : ExonBuildTarget.windows);
       final screens = [
+        DownloadDrawerSheet(
+            downloadManager: _FailedDownloads(paths), catalog: catalog),
         LibraryView(
+            initialSelectedGameId: 'game',
             catalogService: catalog,
             profileService: profiles,
             downloadManager: downloads,
@@ -171,6 +193,28 @@ void main() {
           await tester.pumpAndSettle();
           expect(catalog.query.hasActiveFilters, isFalse);
         }
+      }
+      if (size.width == 1920) {
+        catalog.seedBuiltInShowcase(const [
+          GameEntry(
+              id: 'copy',
+              title: 'Test',
+              platform: ExonPlatform.arcade,
+              genre: 'Test',
+              year: 1991,
+              sizeBytes: 0,
+              fileName: 'copy.zip',
+              originalDescription: '',
+              isInstalled: true)
+        ]);
+        await tester.pumpWidget(MaterialApp(
+            theme: ExonTheme.build(),
+            home: Scaffold(body: screens.whereType<GamesHomeView>().single)));
+        await tester.pumpAndSettle();
+        expect(find.byType(ExonGameCover), findsOneWidget);
+        expect(tester.widget<ExonGameCover>(find.byType(ExonGameCover)).game.id,
+            'copy');
+        expect(find.text('Yüklü Oyunlar'), findsOneWidget);
       }
       await tester.runAsync(() => paths.rootDir.delete(recursive: true));
     });

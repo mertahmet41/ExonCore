@@ -633,34 +633,53 @@ class _InGameOverlayState extends State<InGameOverlay> {
                         : 'Menü (Esc)'),
                   ),
                 ),
-              if (_toast != null)
-                Positioned(
-                    top: 20,
-                    right: 24,
-                    child: ExonEntrance(
-                      key: ValueKey(_toast),
-                      duration: const Duration(milliseconds: 300),
-                      from: const Offset(20, 0),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 8,
-                        ),
-                        decoration: BoxDecoration(
-                          color: ExonColors.surface,
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: ExonColors.accent),
-                        ),
-                        child: Text(
-                          _toast!,
-                          style: const TextStyle(color: ExonColors.textPrimary),
-                        ),
-                      ),
-                    )),
+              Positioned(
+                  top: 20,
+                  right: 24,
+                  child: IgnorePointer(
+                      child: AnimatedSwitcher(
+                    duration: Duration(
+                        milliseconds:
+                            MediaQuery.disableAnimationsOf(context) ? 0 : 300),
+                    transitionBuilder: (child, animation) => AnimatedBuilder(
+                        animation: animation,
+                        child: child,
+                        builder: (_, content) {
+                          final t = const Cubic(.2, .7, .2, 1)
+                              .transform(animation.value);
+                          return Opacity(
+                              opacity: t,
+                              child: Transform.translate(
+                                  offset: Offset(20 * (1 - t), 0),
+                                  child: content));
+                        }),
+                    child: _toast == null
+                        ? const SizedBox.shrink()
+                        : Container(
+                            key: ValueKey(_toast),
+                            constraints: BoxConstraints(
+                                maxWidth:
+                                    MediaQuery.sizeOf(context).width - 48),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: ExonColors.surface,
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(color: ExonColors.accent),
+                            ),
+                            child: Text(
+                              _toast!,
+                              style: const TextStyle(
+                                  color: ExonColors.textPrimary),
+                            ),
+                          ),
+                  ))),
               if (_quickMenuOpen)
                 Positioned.fill(
                     child: Container(
-                  color: Colors.black54,
+                  decoration: const BoxDecoration(color: Color(0x8a000000)),
                   alignment: Alignment.centerLeft,
                   child: ExonEntrance(
                     duration: const Duration(milliseconds: 250),

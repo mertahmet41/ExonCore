@@ -251,6 +251,10 @@ class _ExonAppShellState extends State<ExonAppShell> {
       setState(() => _preparingCoreLabel = spec.coreDisplayName);
     }
 
+    if (!alreadyReady && !widget.settingsService.settings.autoCoreDownload) {
+      throw StateError(
+          'Otomatik indirme kapalı. Ayarlar > Sistem Çekirdekleri bölümünden ${spec.name} çekirdeğini kurun.');
+    }
     final File? coreFile =
         await widget.coreManager.ensureCoreReady(game.platform);
     if (mounted && _preparingCoreLabel != null) {
@@ -268,7 +272,9 @@ class _ExonAppShellState extends State<ExonAppShell> {
 
     String? error;
     if (coreFile == null || !await coreFile.exists()) {
-      error =
+      error = widget.downloadManager
+              .taskById('core_${game.platform.name}')
+              ?.errorMessage ??
           '${spec.coreDisplayName} indirilemedi veya diskte bulunamadi. Internet baglantinizi kontrol edip Ayarlar > Sistem Cekirdekleri altindan tekrar deneyin.';
     } else if (game.localRomPath == null ||
         !await File(game.localRomPath!).exists()) {
@@ -309,7 +315,7 @@ class _ExonAppShellState extends State<ExonAppShell> {
             romPath: game.localRomPath!,
             systemDir: sysDir,
           );
-          if (!recheck.isReady) {
+          if (!recheck.isReady && !recheck.isClone) {
             error =
                 'Bu Arcade (FBNeo) oyunu için gerekli ana romset veya BIOS dosyası eksik: ${recheck.missingRequiredFiles.join(', ')}.\n\n'
                 'Çözüm: Non-Merged (bağımsız) romset kullanın veya eksik dosyaları /roms/arcade/ ya da /cores/system/ klasörüne ekleyin.';
@@ -329,8 +335,8 @@ class _ExonAppShellState extends State<ExonAppShell> {
         } else {
           final int gameRc = widget.ffiService.loadGame(game.localRomPath!);
           if (gameRc != 0) {
-            widget.ffiService.stopSession();
             final String detail = widget.ffiService.lastError;
+            widget.ffiService.stopSession();
             if (game.platform == ExonPlatform.arcade) {
               error =
                   'FBNeo bu romseti açamadı: $detail\n\nÖneri: Non-Merged FBNeo/MAME kısa romset (.zip) kullanın; NeoGeo oyunları için neogeo.zip dosyası /cores/system/ klasöründe bulunmalıdır.';
@@ -352,18 +358,47 @@ class _ExonAppShellState extends State<ExonAppShell> {
   }
 
   void _openDownloadDrawer(BuildContext context) {
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: Colors.transparent,
-      isScrollControlled: true,
-      constraints: const BoxConstraints(maxWidth: double.infinity),
-      barrierColor: const Color(0x73000000),
-      sheetAnimationStyle: const AnimationStyle(
-          duration: Duration(milliseconds: 350),
-          reverseDuration: Duration(milliseconds: 350)),
-      builder: (BuildContext _) =>
-          DownloadDrawerSheet(downloadManager: widget.downloadManager),
-    );
+    final bottom = !_uiTarget.enableTouchVirtualControls &&
+            MediaQuery.sizeOf(context).width >= 900
+        ? 40.0
+        : 0.0;
+    showGeneralDialog<void>(
+        context: context,
+        barrierDismissible: true,
+        barrierLabel:
+            MaterialLocalizations.of(context).modalBarrierDismissLabel,
+        barrierColor: Colors.transparent,
+        transitionDuration: Duration(
+            milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 350),
+        pageBuilder: (ctx, _, __) => Padding(
+            padding: EdgeInsets.only(bottom: bottom),
+            child: Align(
+                alignment: Alignment.bottomCenter,
+                child: SafeArea(
+                    top: false,
+                    child: Material(
+                        color: Colors.transparent,
+                        child: DownloadDrawerSheet(
+                            downloadManager: widget.downloadManager,
+                            catalog: widget.catalogService))))),
+        transitionBuilder: (ctx, a, _, child) => Stack(children: [
+              Positioned.fill(
+                  child: IgnorePointer(
+                      child: ColoredBox(
+                          color: Color.lerp(
+                              Colors.transparent,
+                              const Color(0x73000000),
+                              const Interval(0, 300 / 350, curve: Curves.ease)
+                                  .transform(a.value))!))),
+              Transform.translate(
+                  offset: Offset(
+                      0,
+                      ((MediaQuery.sizeOf(ctx).height * .62).clamp(0, 576) +
+                              bottom) *
+                          1.05 *
+                          (1 - const Cubic(.2, .7, .2, 1).transform(a.value))),
+                  child: child)
+            ]));
   }
 
   void _openSettings(SettingsSection sec) {
@@ -699,8 +734,10 @@ class _ExonAppShellState extends State<ExonAppShell> {
                   .where(
                       (DownloadTask t) => t.status != DownloadStatus.completed)
                   .toList();
-              final DownloadTask? first =
-                  activeList.isNotEmpty ? activeList.first : null;
+              final DownloadTask? first = activeList
+                      .where((t) => t.status == DownloadStatus.downloading)
+                      .firstOrNull ??
+                  activeList.firstOrNull;
               return InkWell(
                 onTap: () => _openDownloadDrawer(context),
                 borderRadius: BorderRadius.circular(6),
@@ -719,7 +756,13 @@ class _ExonAppShellState extends State<ExonAppShell> {
                       const SizedBox(width: 6),
                       Text(
                         first != null
-                            ? '%${(first.progress * 100).round()}'
+                            ? first.status == DownloadStatus.failed
+                                ? 'Hata'
+                                : first.status == DownloadStatus.waitingNetwork
+                                    ? 'Ağ bekleniyor'
+                                    : first.status == DownloadStatus.paused
+                                        ? 'Duraklatıldı'
+                                        : '%${(first.progress * 100).round()}'
                             : strings.downloads,
                         style: TextStyle(
                           fontSize: 13,
@@ -904,6 +947,8 @@ class _ExonAppShellState extends State<ExonAppShell> {
     switch (_tabIndex) {
       case 0:
         return GamesHomeView(
+          preferences: widget.settingsService.settings,
+          onEditHome: () => _openSettings(SettingsSection.home),
           catalogService: widget.catalogService,
           profileService: widget.profileService,
           downloadManager: widget.downloadManager,

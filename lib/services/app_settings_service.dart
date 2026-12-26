@@ -23,6 +23,15 @@ enum GameVideoFilter {
   crtScanlines,
 }
 
+const homeLabels = <String, String>{
+  'recent': 'Son Oynananlar',
+  'favorites': 'Favoriler',
+  'installed': 'Yüklü Oyunlar',
+  'arcade': 'Arcade Klasikleri',
+  'portable': 'Taşınabilir Efsaneler',
+  'catalog': 'Diğer Oyunlar',
+};
+
 class AppSettings {
   const AppSettings({
     this.languageCode = 'tr',
@@ -33,6 +42,15 @@ class AppSettings {
     this.windowResolution = '1280x720',
     this.autoSaveOnExit = true,
     this.autoCoreDownload = true,
+    this.homeRows = const [
+      'recent',
+      'favorites',
+      'installed',
+      'arcade',
+      'portable',
+      'catalog'
+    ],
+    this.homeLimit = 8,
     this.uiProfile = '',
     this.uiScale = '',
     this.notificationsEnabled = true,
@@ -46,6 +64,8 @@ class AppSettings {
   final String windowResolution;
   final bool autoSaveOnExit;
   final bool autoCoreDownload;
+  final List<String> homeRows;
+  final int homeLimit;
   final String uiProfile;
   final String uiScale;
   final bool notificationsEnabled;
@@ -59,6 +79,8 @@ class AppSettings {
     String? windowResolution,
     bool? autoSaveOnExit,
     bool? autoCoreDownload,
+    List<String>? homeRows,
+    int? homeLimit,
     String? uiProfile,
     String? uiScale,
     bool? notificationsEnabled,
@@ -72,6 +94,8 @@ class AppSettings {
       windowResolution: windowResolution ?? this.windowResolution,
       autoSaveOnExit: autoSaveOnExit ?? this.autoSaveOnExit,
       autoCoreDownload: autoCoreDownload ?? this.autoCoreDownload,
+      homeRows: homeRows ?? this.homeRows,
+      homeLimit: homeLimit ?? this.homeLimit,
       uiProfile: uiProfile ?? this.uiProfile,
       uiScale: uiScale ?? this.uiScale,
       notificationsEnabled: notificationsEnabled ?? this.notificationsEnabled,
@@ -87,6 +111,8 @@ class AppSettings {
         'windowResolution': windowResolution,
         'autoSaveOnExit': autoSaveOnExit,
         'autoCoreDownload': autoCoreDownload,
+        'homeRows': homeRows,
+        'homeLimit': homeLimit,
         'uiProfile': uiProfile,
         'uiScale': uiScale,
         'notificationsEnabled': notificationsEnabled,
@@ -111,6 +137,16 @@ class AppSettings {
       windowResolution: (json['windowResolution'] as String?) ?? '1280x720',
       autoSaveOnExit: (json['autoSaveOnExit'] as bool?) ?? true,
       autoCoreDownload: (json['autoCoreDownload'] as bool?) ?? true,
+      homeRows: json['homeRows'] is List
+          ? (json['homeRows'] as List)
+              .whereType<String>()
+              .where(homeLabels.containsKey)
+              .toSet()
+              .toList()
+          : const AppSettings().homeRows,
+      homeLimit: const [4, 8, 12, 20].contains(json['homeLimit'])
+          ? json['homeLimit'] as int
+          : 8,
       uiProfile: (json['uiProfile'] as String?) ?? '',
       uiScale: (json['uiScale'] as String?) ?? '',
       notificationsEnabled: (json['notificationsEnabled'] as bool?) ?? true,
@@ -142,14 +178,23 @@ class AppSettingsService extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> update(AppSettings next) async {
+  Future<void> _writing = Future.value();
+  Future<void> update(AppSettings next) {
     _settings = next;
+    notifyListeners();
+    final pending = _writing.then((_) => _save(next));
+    _writing = pending.catchError((Object e) {
+      debugPrint('Ayarlar kaydedilemedi: $e');
+    });
+    return pending;
+  }
+
+  Future<void> _save(AppSettings next) async {
     await _paths.ensureBaseDirectories();
     await _paths.settingsFile.writeAsString(
-      const JsonEncoder.withIndent('  ').convert(_settings.toJson()),
+      const JsonEncoder.withIndent('  ').convert(next.toJson()),
       flush: true,
     );
-    notifyListeners();
   }
 
   Future<void> setOnboardingCompleted(bool value) =>

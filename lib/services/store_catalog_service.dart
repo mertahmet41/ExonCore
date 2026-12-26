@@ -12,6 +12,7 @@ import 'game_title_resolver.dart';
 import 'storage_paths.dart';
 
 enum StoreSortBy {
+  recent,
   popularity,
   newestYear,
   titleAsc,
@@ -72,6 +73,7 @@ class CatalogSource {
     this.gameCount = 0,
     this.lastSyncedAt,
     this.lastError,
+    this.platform,
   });
 
   final String id;
@@ -83,6 +85,7 @@ class CatalogSource {
   final int gameCount;
   final DateTime? lastSyncedAt;
   final String? lastError;
+  final ExonPlatform? platform;
 
   Map<String, dynamic> toJson() => <String, dynamic>{
         'id': id,
@@ -92,6 +95,7 @@ class CatalogSource {
         'gameCount': gameCount,
         'lastSyncedAt': lastSyncedAt?.toIso8601String(),
         'lastError': lastError,
+        'platform': platform?.name,
       };
 
   factory CatalogSource.fromJson(Map<String, dynamic> json) {
@@ -105,6 +109,9 @@ class CatalogSource {
           ? DateTime.tryParse(json['lastSyncedAt'] as String)
           : null,
       lastError: json['lastError'] as String?,
+      platform: ExonPlatform.values
+          .where((p) => p.name == json['platform'])
+          .firstOrNull,
     );
   }
 }
@@ -135,6 +142,16 @@ class StoreCatalogService extends ChangeNotifier {
   })  : _paths = paths,
         _http = httpClient ?? http.Client();
 
+  void Function(GameEntry)? onArtworkNeeded;
+  void artworkFor(GameEntry game) {
+    if (game.media.localHeroPath == null ||
+        game.media.localCoverPath == null ||
+        !File(game.media.localCoverPath!).existsSync() ||
+        !File(game.media.localHeroPath!).existsSync()) {
+      onArtworkNeeded?.call(game);
+    }
+  }
+
   final StoragePaths? _paths;
   final http.Client _http;
   final List<GameEntry> _games = <GameEntry>[];
@@ -145,7 +162,7 @@ class StoreCatalogService extends ChangeNotifier {
 
   static const Map<String, String> _headers = <String, String>{
     'User-Agent':
-        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ExonCore/0.1.2 (ConsoleShell)',
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ExonCore/0.2.0 (ConsoleShell)',
     'Accept': '*/*',
   };
 
@@ -184,6 +201,11 @@ class StoreCatalogService extends ChangeNotifier {
   static ExonPlatform? detectPlatformSmart(String filename,
       {String contextUrl = ''}) {
     final String lower = filename.toLowerCase();
+    if (lower.endsWith('.bin') &&
+        RegExp('genesis|mega.?drive|megadrive', caseSensitive: false)
+            .hasMatch(contextUrl)) {
+      return ExonPlatform.genesis;
+    }
     final PlatformSpec? byExt = PlatformCatalog.detectFromFilename(lower);
     if (byExt != null && byExt.platform != ExonPlatform.arcade) {
       return byExt.platform;
@@ -295,9 +317,55 @@ class StoreCatalogService extends ChangeNotifier {
     final String clean = decodeHtmlEntities(title)
         .toLowerCase()
         .replaceAll('&', 'and')
+        .replaceAll('dinossaurs', 'dinosaurs')
         .replaceAll(RegExp(r'\bmustafa\b'), '')
         .replaceAll(RegExp(r'[^a-z0-9]+'), '');
     return clean;
+  }
+
+  static bool validName(String name) {
+    return name.isNotEmpty &&
+        name != '.' &&
+        name != '..' &&
+        !name.contains(RegExp(r'[\\/:*?"<>|\x00-\x1f]'));
+  }
+
+  static bool accepts(String name, ExonPlatform platform) {
+    if (!validName(name)) return false;
+    final ext = p.extension(name).toLowerCase();
+    if (ext == '.zip') return true;
+    if (ext == '.bin') return platform == ExonPlatform.genesis;
+    if (ext == '.md' &&
+        const {'readme.md', 'license.md', 'changelog.md'}
+            .contains(name.toLowerCase())) {
+      return false;
+    }
+    return PlatformCatalog.detectFromFilename(name)?.platform == platform;
+  }
+
+  static Uri? webUrl(Uri base, dynamic raw) {
+    if (raw is! String || raw.trim().isEmpty) return null;
+    try {
+      final url = base.resolve(raw.trim().replaceAll('&amp;', '&'));
+      if ((url.scheme == 'http' || url.scheme == 'https') &&
+          url.host.isNotEmpty &&
+          url.userInfo.isEmpty) {
+        return url.removeFragment();
+      }
+    } on FormatException {
+      return null;
+    }
+    return null;
+  }
+
+  static String fileForUrl(Uri uri) {
+    for (final key in ['filename', 'file', 'download', 'name']) {
+      final value = uri.queryParameters[key];
+      if (value != null && validName(value) && p.extension(value).isNotEmpty) {
+        return value;
+      }
+    }
+    return uri.pathSegments.isEmpty ? '' : uri.pathSegments.last;
   }
 
   void _deduplicateGames() {
@@ -348,6 +416,14 @@ class StoreCatalogService extends ChangeNotifier {
             (ExonPlatform e) => e.name == m['platform'],
             orElse: () => ExonPlatform.nes,
           );
+          if (!validName(m['id'] as String? ?? '') ||
+              !accepts(m['fileName'] as String? ?? '', plat)) {
+            continue;
+          }
+          final savedPath = m['localRomPath'] as String?;
+          final local = savedPath == null
+              ? null
+              : p.join(_paths!.romsDirFor(plat).path, p.basename(savedPath));
           final String? rawCoverUrl = m['coverUrl'] as String?;
           final bool hadArchiveTemple = rawCoverUrl != null &&
               rawCoverUrl.toLowerCase().contains('archive.org/services/img');
@@ -356,12 +432,6 @@ class StoreCatalogService extends ChangeNotifier {
               : const GameMediaCache();
           if (hadArchiveTemple) {
             // Eski surumden kalma Archive.org tapinak ikonu onbellegini temizle
-            if (loadedMedia.localCoverPath != null) {
-              try {
-                final File oldCover = File(loadedMedia.localCoverPath!);
-                if (await oldCover.exists()) await oldCover.delete();
-              } catch (_) {}
-            }
             loadedMedia = GameMediaCache(
               localHeroPath: loadedMedia.localHeroPath,
               localVideoPath: loadedMedia.localVideoPath,
@@ -412,10 +482,8 @@ class StoreCatalogService extends ChangeNotifier {
               coverUrl: hadArchiveTemple ? null : rawCoverUrl,
               heroUrl: m['heroUrl'] as String?,
               previewVideoUrl: m['previewVideoUrl'] as String?,
-              localRomPath: m['localRomPath'] as String?,
-              isInstalled: m['isInstalled'] == true &&
-                  m['localRomPath'] is String &&
-                  File(m['localRomPath'] as String).existsSync(),
+              localRomPath: local,
+              isInstalled: false,
               media: loadedMedia,
             ),
           );
@@ -424,6 +492,7 @@ class StoreCatalogService extends ChangeNotifier {
     }
 
     await scanLocalRoms();
+    _games.removeWhere((g) => !g.isInstalled && !g.isDownloadable);
     _deduplicateGames();
     notifyListeners();
   }
@@ -437,6 +506,7 @@ class StoreCatalogService extends ChangeNotifier {
       await for (final FileSystemEntity ent in dir.list()) {
         if (ent is! File) continue;
         final String name = p.basename(ent.path);
+        if (!accepts(name, spec.platform)) continue;
         if (name.startsWith('.') ||
             name.endsWith('.installing') ||
             (spec.platform == ExonPlatform.ps1 &&
@@ -618,6 +688,53 @@ class StoreCatalogService extends ChangeNotifier {
     }
   }
 
+  List<File> saveSlots(String profileId, GameEntry game) {
+    if (_paths == null || !validName(profileId) || !validName(game.id)) {
+      return [];
+    }
+    final dir = _paths.savesDirFor(profileId, game.platform, game.id);
+    return [
+      for (var slot = 1; slot <= 3; slot++)
+        File(p.join(dir.path, 'slot_$slot.state'))
+    ].where((f) => f.existsSync()).toList();
+  }
+
+  Future<void> uninstall(GameEntry game) async {
+    final index = _games.indexWhere((g) =>
+        g.id == game.id &&
+        g.isInstalled &&
+        g.localRomPath == game.localRomPath);
+    if (index < 0 || _paths == null || game.localRomPath == null) {
+      throw StateError('Oyun kurulu değil.');
+    }
+    final file = File(game.localRomPath!);
+    final dir = _paths.romsDirFor(game.platform);
+    if (!p.equals(p.normalize(file.parent.absolute.path), dir.absolute.path) ||
+        !accepts(p.basename(file.path), game.platform) ||
+        await FileSystemEntity.isLink(file.path) ||
+        await FileSystemEntity.isLink(dir.path) ||
+        await FileSystemEntity.isLink(_paths.romsRoot.path)) {
+      throw StateError(
+          'Yalnızca bu uygulamanın oyun klasöründeki dosyalar silinebilir.');
+    }
+    if (_games
+        .any((g) => g.id != game.id && g.localRomPath == game.localRomPath)) {
+      throw StateError('Bu dosya başka bir oyun tarafından kullanılıyor.');
+    }
+    if (await file.exists()) await file.delete();
+    final current = _games.indexWhere((g) => g.id == game.id);
+    if (current >= 0) {
+      if (_games[current].isDownloadable) {
+        _games[current] =
+            _games[current].copyWith(isInstalled: false, clearLocal: true);
+      } else {
+        _games.removeAt(current);
+      }
+    }
+    notifyListeners();
+    await _persist();
+  }
+
   Future<void> removeSource(String sourceId) async {
     _sources.removeWhere((CatalogSource s) => s.id == sourceId);
     await _persist();
@@ -663,6 +780,8 @@ class StoreCatalogService extends ChangeNotifier {
       case StoreSortBy.popularity:
         out.sort(
             (GameEntry a, GameEntry b) => b.popularity.compareTo(a.popularity));
+      case StoreSortBy.recent:
+        return out.reversed.toList();
       case StoreSortBy.newestYear:
         out.sort((GameEntry a, GameEntry b) => b.year.compareTo(a.year));
       case StoreSortBy.titleAsc:
@@ -676,6 +795,7 @@ class StoreCatalogService extends ChangeNotifier {
       {ExonPlatform? forcedPlatform}) async {
     final Uri? uri = Uri.tryParse(rawUrl.trim());
     if (uri == null ||
+        uri.userInfo.isNotEmpty ||
         (uri.scheme != 'http' && uri.scheme != 'https') ||
         uri.host.isEmpty) {
       throw const FormatException(
@@ -683,54 +803,76 @@ class StoreCatalogService extends ChangeNotifier {
     }
 
     _activeScans++;
-    _log('Baglaniliyor: ${uri.toString()}', 'acc');
+    _log('Bağlanılıyor: ${uri.host}', 'acc');
 
     try {
-      final bool isArchiveDetails = uri.host.contains('archive.org') &&
-          (uri.path.contains('/details/') || uri.path.contains('/download/'));
-      final Uri fetchUri = isArchiveDetails ? _archiveMetadataUri(uri) : uri;
-
-      final http.Response res = await _http
-          .get(fetchUri, headers: _headers)
-          .timeout(const Duration(seconds: 25));
-
-      if (res.statusCode < 200 || res.statusCode >= 300) {
-        _log('HATA: HTTP ${res.statusCode} — Kaynaga erisilemedi.', 'err');
-        throw HttpException(
-          'Katalog kaynagina erisilemedi (HTTP ${res.statusCode}).',
-          uri: fetchUri,
-        );
-      }
-
-      _log(
-          'HTTP ${res.statusCode} OK (${res.bodyBytes.length} bayt) — Icerik ayriliyor...',
-          'ok');
-
+      final directName = fileForUrl(uri);
+      final directPlatform = forcedPlatform ??
+          detectPlatformSmart(directName, contextUrl: uri.toString());
       int addedCount = 0;
       String sourceKind = 'html';
-      final String bodyTrim = res.body.trimLeft();
-
-      if (isArchiveDetails ||
-          bodyTrim.startsWith('{') ||
-          bodyTrim.startsWith('[')) {
-        final dynamic decoded = jsonDecode(res.body);
-        if (isArchiveDetails && decoded is Map<String, dynamic>) {
-          sourceKind = 'archive.org';
-          addedCount = _parseArchiveJson(decoded, uri, forcedPlatform);
-        } else if (decoded is Map<String, dynamic> &&
-            decoded['games'] is List) {
-          sourceKind = 'json';
-          addedCount = _parseCustomJson(
-              decoded['games'] as List<dynamic>, forcedPlatform);
-        } else if (decoded is List<dynamic>) {
-          sourceKind = 'json';
-          addedCount = _parseCustomJson(decoded, forcedPlatform);
-        }
+      if (!uri.path.startsWith('/details/') &&
+          directPlatform != null &&
+          accepts(directName, directPlatform)) {
+        sourceKind = 'direct';
+        addedCount = _parseCustomJson([
+          {'url': uri.toString(), 'fileName': directName}
+        ], directPlatform, uri);
       } else {
-        sourceKind = 'html';
-        addedCount = _parseHtmlDirectory(res.body, uri, forcedPlatform);
-      }
+        if (p.extension(directName).toLowerCase() == '.zip' &&
+            !uri.host.endsWith('archive.org')) {
+          throw const FormatException('ZIP dosyası için önce platform seçin.');
+        }
+        final bool isArchiveDetails = (uri.host == 'archive.org' ||
+                uri.host.endsWith('.archive.org')) &&
+            (uri.path.contains('/details/') || uri.path.contains('/download/'));
+        final Uri fetchUri = isArchiveDetails ? _archiveMetadataUri(uri) : uri;
 
+        final http.Response res = await _http
+            .get(fetchUri, headers: _headers)
+            .timeout(const Duration(seconds: 25));
+
+        if (res.statusCode < 200 || res.statusCode >= 300) {
+          _log('HATA: HTTP ${res.statusCode} — Kaynaga erisilemedi.', 'err');
+          throw HttpException(
+            'Katalog kaynagina erisilemedi (HTTP ${res.statusCode}).',
+            uri: fetchUri,
+          );
+        }
+
+        _log(
+            'HTTP ${res.statusCode} OK (${res.bodyBytes.length} bayt) — Icerik ayriliyor...',
+            'ok');
+
+        final body = utf8.decode(res.bodyBytes, allowMalformed: true);
+        final String bodyTrim = body.trimLeft();
+        if (bodyTrim.contains('<title>Just a moment...')) {
+          throw const FormatException(
+              'Kaynak tarayıcı doğrulaması istiyor. Doğrudan dosya veya katalog bağlantısı ekleyin.');
+        }
+
+        if (isArchiveDetails ||
+            bodyTrim.startsWith('{') ||
+            bodyTrim.startsWith('[')) {
+          final dynamic decoded = jsonDecode(body);
+          if (isArchiveDetails && decoded is Map<String, dynamic>) {
+            sourceKind = 'archive.org';
+            addedCount = _parseArchiveJson(decoded, uri, forcedPlatform);
+          } else if (decoded is Map<String, dynamic> &&
+              decoded['games'] is List) {
+            sourceKind = 'json';
+            addedCount = _parseCustomJson(
+                decoded['games'] as List<dynamic>, forcedPlatform, uri);
+          } else if (decoded is List<dynamic>) {
+            sourceKind = 'json';
+            addedCount = _parseCustomJson(decoded, forcedPlatform, uri);
+          }
+        } else {
+          sourceKind = 'html';
+          addedCount = _parseHtmlDirectory(body, uri, forcedPlatform);
+        }
+      }
+      _deduplicateGames();
       final int existingIdx =
           _sources.indexWhere((CatalogSource s) => s.url == rawUrl.trim());
       final CatalogSource src = CatalogSource(
@@ -740,7 +882,10 @@ class StoreCatalogService extends ChangeNotifier {
         name: _friendlySourceName(uri),
         url: rawUrl.trim(),
         kind: sourceKind,
-        gameCount: addedCount,
+        platform: forcedPlatform,
+        gameCount: addedCount == 0 && existingIdx >= 0
+            ? _sources[existingIdx].gameCount
+            : addedCount,
         lastSyncedAt: DateTime.now(),
       );
       if (existingIdx >= 0) {
@@ -783,14 +928,40 @@ class StoreCatalogService extends ChangeNotifier {
 
     final List<dynamic> files =
         (decoded['files'] as List<dynamic>?) ?? <dynamic>[];
+    final names = files
+        .whereType<Map<String, dynamic>>()
+        .map((f) => f['name'])
+        .whereType<String>()
+        .toList();
+    final oneGame = names
+            .where((n) =>
+                PlatformCatalog.detectFromFilename(n) != null ||
+                n.toLowerCase().endsWith('.bin'))
+            .length ==
+        1;
+    final art = oneGame
+        ? names
+            .where((n) =>
+                RegExp(r'(cover|screenshot).*\.(png|jpg|jpeg)$',
+                        caseSensitive: false)
+                    .hasMatch(n) &&
+                !n.contains('_thumb'))
+            .firstOrNull
+        : null;
     for (final dynamic f in files) {
       if (f is! Map<String, dynamic>) continue;
       final String name = (f['name'] as String?) ?? '';
-      if (name.isEmpty || isUnsupportedPlatformNoise(name)) continue;
+      if (name.isEmpty ||
+          isUnsupportedPlatformNoise(name) ||
+          f['private'] == true ||
+          f['private'] == 'true' ||
+          f['source'] == 'derivative') {
+        continue;
+      }
       final ExonPlatform? plat = forcedPlatform ??
           detectPlatformSmart(name,
-              contextUrl: '${sourceUri.toString()} $metaDesc');
-      if (plat == null) continue;
+              contextUrl: '${sourceUri.toString()} $metaTitle $metaDesc');
+      if (plat == null || !accepts(p.posix.basename(name), plat)) continue;
       final PlatformSpec spec = PlatformCatalog.byPlatform(plat);
       final String title = decodeHtmlEntities(cleanRomTitle(name));
       if (title.isEmpty) continue;
@@ -820,6 +991,10 @@ class StoreCatalogService extends ChangeNotifier {
               : '${sourceUri.host} kaynağından eşleştirildi. Hedef: /roms/${spec.dirName}/',
           developer: metaCreator.isNotEmpty ? metaCreator : sourceUri.host,
           downloadUrl: 'https://archive.org/download/$identifier/$encodedPath',
+          heroUrl: art == null
+              ? null
+              : Uri.https('archive.org', '/download/$identifier/$art')
+                  .toString(),
           tags: <String>[
             spec.shortLabel,
             'Archive.org',
@@ -855,25 +1030,47 @@ class StoreCatalogService extends ChangeNotifier {
     return const <String>[];
   }
 
-  int _parseCustomJson(List<dynamic> list, ExonPlatform? forcedPlatform) {
+  int _parseCustomJson(
+      List<dynamic> list, ExonPlatform? forcedPlatform, Uri base) {
     int added = 0;
     for (final dynamic item in list) {
       if (item is! Map<String, dynamic>) continue;
-      final String fileName =
-          (item['fileName'] as String?) ?? (item['file'] as String?) ?? '';
-      final String dlUrl =
-          (item['downloadUrl'] as String?) ?? (item['url'] as String?) ?? '';
-      final String probe = fileName.isNotEmpty ? fileName : dlUrl;
-      final ExonPlatform? plat =
-          forcedPlatform ?? detectPlatformSmart(probe, contextUrl: dlUrl);
-      if (plat == null) continue;
+      final url =
+          webUrl(base, item['downloadUrl'] ?? item['url'] ?? item['file']);
+      if (url == null) continue;
+      final dlUrl = url.toString();
+      final fileName = item['fileName'] is String
+          ? item['fileName'] as String
+          : fileForUrl(url);
+      final probe = fileName;
+      final declared = ExonPlatform.values
+          .where((e) => e.name == item['platform']?.toString().toLowerCase())
+          .firstOrNull;
+      final plat = forcedPlatform ??
+          declared ??
+          detectPlatformSmart(probe, contextUrl: dlUrl);
+      if (plat == null || !accepts(fileName, plat)) continue;
       final PlatformSpec spec = PlatformCatalog.byPlatform(plat);
       final String title = (item['title'] as String?) ?? cleanRomTitle(probe);
       if (title.isEmpty) continue;
-      final String id =
-          (item['id'] as String?) ?? _buildGameId(spec.dirName, title);
-      if (_games.any((GameEntry g) => g.id == id)) continue;
-
+      String id = (item['id'] as String?) ?? _buildGameId(spec.dirName, title);
+      if (!validName(id) || id.startsWith('core_')) continue;
+      final index = _games.indexWhere((g) =>
+          g.id == id ||
+          (g.platform == plat &&
+              canonicalTitleKey(g.title) == canonicalTitleKey(title)));
+      if (index >= 0) {
+        final prev = _games[index];
+        if (prev.isInstalled ||
+            prev.platform != plat ||
+            prev.downloadUrl == dlUrl ||
+            canonicalTitleKey(prev.title) != canonicalTitleKey(title)) {
+          continue;
+        }
+        if (base.host == 'archive.org') continue;
+        id = prev.id;
+        _games.removeAt(index);
+      }
       _games.add(
         GameEntry(
           id: id,
@@ -889,9 +1086,9 @@ class StoreCatalogService extends ChangeNotifier {
           developer: (item['developer'] as String?) ?? 'Bilinmiyor',
           downloadUrl: dlUrl.isNotEmpty ? dlUrl : null,
           expectedSha256: item['sha256'] as String?,
-          coverUrl: item['coverUrl'] as String?,
-          heroUrl: item['heroUrl'] as String?,
-          previewVideoUrl: item['previewVideoUrl'] as String?,
+          coverUrl: webUrl(base, item['coverUrl'] ?? item['cover'])?.toString(),
+          heroUrl: webUrl(base, item['heroUrl'] ?? item['image'])?.toString(),
+          previewVideoUrl: webUrl(base, item['previewVideoUrl'])?.toString(),
           tags: ((item['tags'] as List<dynamic>?) ?? <dynamic>[spec.shortLabel])
               .map((dynamic e) => e.toString())
               .toList(),
@@ -912,53 +1109,29 @@ class StoreCatalogService extends ChangeNotifier {
     ExonPlatform? forcedPlatform,
   ) {
     int added = 0;
-    final RegExp hrefRe = RegExp(
-      r'''href\s*=\s*["']([^"'#?]+)["']''',
-      caseSensitive: false,
-    );
-    final Iterable<RegExpMatch> matches = hrefRe.allMatches(html);
-    for (final RegExpMatch m in matches) {
-      final String href = m.group(1) ?? '';
-      if (href.isEmpty || href == '../' || href.endsWith('/')) continue;
-      final Uri resolved = baseUri.resolve(href);
-      final String rawName =
-          resolved.pathSegments.isNotEmpty ? resolved.pathSegments.last : href;
-      String decodedName = rawName;
-      try {
-        decodedName = Uri.decodeComponent(rawName);
-      } catch (_) {}
-
-      final ExonPlatform? plat = forcedPlatform ??
-          detectPlatformSmart(decodedName, contextUrl: resolved.toString());
-      if (plat == null) continue;
-      final PlatformSpec spec = PlatformCatalog.byPlatform(plat);
-      final String title = cleanRomTitle(decodedName);
-      if (title.isEmpty) continue;
-
-      final String id = _buildGameId(spec.dirName, title);
-      if (_games.any((GameEntry g) => g.id == id)) continue;
-
-      _games.add(
-        GameEntry(
-          id: id,
-          title: title,
-          platform: plat,
-          genre: 'Klasik',
-          year: _extractYear(decodedName) ?? 1990,
-          sizeBytes: 0,
-          fileName: decodedName,
-          originalDescription:
-              '${baseUri.host} kaynagindan bulundu. Tek tikla /roms/${spec.dirName}/ dizinine indirilebilir.',
-          developer: baseUri.host,
-          downloadUrl: resolved.toString(),
-          tags: <String>[spec.shortLabel, baseUri.host],
-          popularity: 70 + (added % 25),
-        ),
-      );
-      added++;
-      if (added <= 12) {
-        _log('BULUNDU  $title  [${spec.shortLabel}] -> ${resolved.host}', 'ok');
-      }
+    final hrefRe = RegExp(
+        r'''<a\b[^>]*?\bhref\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))''',
+        caseSensitive: false);
+    final baseMatch = RegExp(r'''<base\b[^>]*?href\s*=\s*["']([^"']+)["']''',
+            caseSensitive: false)
+        .firstMatch(html);
+    final effective = webUrl(baseUri, baseMatch?[1]) ?? baseUri;
+    for (final m in hrefRe.allMatches(html)) {
+      final href = m[1] ?? m[2] ?? m[3] ?? '';
+      if (href.startsWith('#')) continue;
+      final resolved = webUrl(effective, href);
+      if (resolved == null) continue;
+      final name = fileForUrl(resolved);
+      final plat = forcedPlatform ??
+          detectPlatformSmart(name, contextUrl: resolved.toString());
+      if (plat == null || !accepts(name, plat)) continue;
+      added += _parseCustomJson([
+        {
+          'fileName': name,
+          'url': resolved.toString(),
+          'developer': resolved.host
+        }
+      ], plat, baseUri);
     }
     if (added == 0) {
       _log(
@@ -970,6 +1143,27 @@ class StoreCatalogService extends ChangeNotifier {
   }
 
   /// Archive.org uzerinde canli arama yapar ve eslesen koleksiyon/dosyalari kataloga ekler.
+  Future<int> searchOnline(String text, {ExonPlatform? platform}) async {
+    if (isScanning || text.trim().isEmpty) return 0;
+    final sources =
+        _sources.where((s) => s.kind == 'html' || s.kind == 'json').toList();
+    int added = 0;
+    for (final source in sources) {
+      try {
+        added +=
+            await importFromUrl(source.url, forcedPlatform: source.platform);
+      } catch (error) {
+        _log('Kaynak güncellenemedi: ${source.name} — $error', 'err');
+      }
+    }
+    if (_games.any((g) =>
+        (platform == null || g.platform == platform) &&
+        g.title.toLowerCase().contains(text.trim().toLowerCase()))) {
+      return added;
+    }
+    return added + await searchArchiveOrgLive(text, platform: platform);
+  }
+
   Future<int> searchArchiveOrgLive(String queryText,
       {ExonPlatform? platform}) async {
     final String q = queryText.trim();

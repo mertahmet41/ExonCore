@@ -18,7 +18,7 @@ import 'services/store_catalog_service.dart';
 import 'services/update_service.dart';
 import 'ui/app_shell.dart';
 
-const String kAppVersion = '0.1.9';
+const String kAppVersion = '0.2.0';
 const String kGithubOwner = String.fromEnvironment(
   'EXON_GH_OWNER',
   defaultValue: 'mertahmet41',
@@ -45,6 +45,17 @@ Future<void> main() async {
   final StoreCatalogService catalogService = StoreCatalogService(paths: paths);
   final MediaMetadataService mediaService = MediaMetadataService(paths: paths);
 
+  catalogService.onArtworkNeeded = (game) async {
+    final media = await mediaService.hydrateIfNeeded(game,
+        languageCode: settingsService.settings.languageCode,
+        allowVideoDownload: false);
+    if (media != null &&
+        (media.localCoverPath != null ||
+            media.localHeroPath != null ||
+            media.translatedDescriptionTr != null)) {
+      await catalogService.updateGameMedia(game.id, media);
+    }
+  };
   final DownloadManager downloadManager = DownloadManager(
     paths: paths,
     onTaskCompleted: (

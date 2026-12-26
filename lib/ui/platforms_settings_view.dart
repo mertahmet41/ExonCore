@@ -246,6 +246,7 @@ enum SettingsSection {
   cores,
   storage,
   updates,
+  home,
 }
 
 /// Mockup Ayarlar (.set) ile birebir sol menulu 6 bolumlu kapsamli Ayarlar ekrani.
@@ -321,16 +322,20 @@ class _SettingsViewState extends State<SettingsView> {
       _statusErr = false;
     });
     try {
+      final previous =
+          widget.catalogService.sources.where((s) => s.url == raw).firstOrNull;
       final int added = await widget.catalogService.importFromUrl(
         raw,
-        forcedPlatform: _forcedPlatform,
+        forcedPlatform: _forcedPlatform ?? previous?.platform,
       );
+      if (!mounted) return;
       setState(() {
         _statusErr = false;
         _statusMsg =
             '$added oyun başarıyla tarandı ve Mağaza aramasına eklendi.';
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _statusErr = true;
         _statusMsg = 'Tarama hatasi: $e';
@@ -390,7 +395,8 @@ class _SettingsViewState extends State<SettingsView> {
             widget.strings.settingsSources,
             widget.strings.settingsCores,
             widget.strings.settingsStorage,
-            widget.strings.settingsUpdates
+            widget.strings.settingsUpdates,
+            'Ana Sayfa'
           ];
           return Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -422,6 +428,8 @@ class _SettingsViewState extends State<SettingsView> {
                 children: <Widget>[
                   _menuItem(SettingsSection.general, Icons.tune,
                       widget.strings.settingsGeneral),
+                  _menuItem(
+                      SettingsSection.home, Icons.home_outlined, 'Ana Sayfa'),
                   _menuItem(SettingsSection.sources, Icons.public,
                       widget.strings.settingsSources),
                   _menuItem(SettingsSection.cores, Icons.memory,
@@ -491,6 +499,8 @@ class _SettingsViewState extends State<SettingsView> {
 
   Widget _buildSection() {
     switch (_section) {
+      case SettingsSection.home:
+        return _homeEditor();
       case SettingsSection.display:
         return _buildDisplaySection();
       case SettingsSection.sources:
@@ -504,6 +514,62 @@ class _SettingsViewState extends State<SettingsView> {
       case SettingsSection.general:
         return _buildGeneralSection();
     }
+  }
+
+  Widget _homeEditor() {
+    final st = widget.settingsService.settings;
+    final rows = st.homeRows;
+    void move(int index, int delta) {
+      final next = rows.toList();
+      next.insert(index + delta, next.removeAt(index));
+      widget.settingsService.update(st.copyWith(homeRows: next));
+    }
+
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Text('Ana Sayfa',
+          style: TextStyle(
+              fontSize: 24,
+              fontWeight: FontWeight.w800,
+              color: ExonColors.textPrimary)),
+      const SizedBox(height: 8),
+      const Text(
+          'Üstteki bölüm önceliklidir. Her oyun yalnızca bir kez görünür. Tüm oyunlara Kütüphane’den ulaşabilirsin.'),
+      _optRow(
+          'Satır başına oyun',
+          'Her koleksiyonda gösterilecek en fazla oyun sayısı.',
+          _segments(st.homeLimit, {4: '4', 8: '8', 12: '12', 20: '20'},
+              (n) => widget.settingsService.update(st.copyWith(homeLimit: n)))),
+      for (final key in [
+        ...rows,
+        ...homeLabels.keys.where((k) => !rows.contains(k))
+      ])
+        Row(children: [
+          Checkbox(
+              value: rows.contains(key),
+              onChanged: (v) => widget.settingsService.update(st.copyWith(
+                  homeRows: v == true
+                      ? [...rows, key]
+                      : rows.where((k) => k != key).toList()))),
+          Expanded(child: Text(homeLabels[key]!)),
+          if (rows.contains(key)) ...[
+            IconButton(
+                tooltip: 'Yukarı taşı',
+                icon: const Icon(Icons.arrow_upward),
+                onPressed: rows.first == key
+                    ? null
+                    : () => move(rows.indexOf(key), -1)),
+            IconButton(
+                tooltip: 'Aşağı taşı',
+                icon: const Icon(Icons.arrow_downward),
+                onPressed:
+                    rows.last == key ? null : () => move(rows.indexOf(key), 1)),
+          ]
+        ]),
+      TextButton(
+          onPressed: () => widget.settingsService.update(st.copyWith(
+              homeRows: const AppSettings().homeRows, homeLimit: 8)),
+          child: const Text('Varsayılana sıfırla'))
+    ]);
   }
 
   Widget _buildSourcesSection() {
@@ -524,7 +590,7 @@ class _SettingsViewState extends State<SettingsView> {
         ),
         const SizedBox(height: 6),
         const Text(
-          'ROM indirme sitesi / HTML dizin linki, Archive.org koleksiyon URL adresi veya JSON katalog linki girin. Eklenen tüm kaynaklar doğrudan Mağaza aramasında çıkar ve tek tıkla indirilir.',
+          'Doğrudan oyun dosyası, HTML dizini, JSON kataloğu veya Archive.org koleksiyonu ekle. ZIP için platform seç. Giriş veya tarayıcı doğrulaması isteyen siteler desteklenmez.',
           style: TextStyle(color: ExonColors.textSecondary, height: 1.5),
         ),
         const SizedBox(height: 22),
@@ -857,9 +923,16 @@ class _SettingsViewState extends State<SettingsView> {
                           else
                             OutlinedButton(
                               onPressed: () async {
-                                await widget.coreManager
+                                final result = await widget.coreManager
                                     .ensureCoreReady(spec.platform);
-                                if (mounted) setState(() {});
+                                if (!mounted) return;
+                                setState(() {});
+                                if (result == null && context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                          content: Text(
+                                              'Çekirdek kurulamadı. Ayrıntılar için İndirmeler bölümünü açın.')));
+                                }
                               },
                               child: const Text('İndir'),
                             ),

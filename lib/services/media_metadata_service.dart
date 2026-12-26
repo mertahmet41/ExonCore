@@ -1,4 +1,7 @@
+import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'dart:io';
 
 import 'package:http/http.dart' as http;
@@ -72,9 +75,11 @@ class MediaMetadataService {
   final TranslationProvider? _translator;
   final http.Client _http;
   final Set<String> _inFlight = <String>{};
-  final Set<String> _attempted = <String>{};
+  final _attempted = <String, DateTime>{};
+  final _indices = <String, Future<List<String>>>{};
+  final _waiting = Queue<Completer<void>>();
+  int _running = 0;
   final Map<String, List<String>> _repoTreeIndex = <String, List<String>>{};
-  final Set<String> _repoIndexFetched = <String>{};
 
   static String _normMatchKey(String s) {
     return s
@@ -82,6 +87,9 @@ class MediaMetadataService {
         .replaceAll(RegExp(r'\.[a-z0-9]{2,4}$'), '')
         .replaceAll(RegExp(r'\s*\([^)]*\)'), '')
         .replaceAll(RegExp(r'\s*\[[^\]]*\]'), '')
+        .replaceAll(RegExp(r', the$'), '')
+        .replaceFirst(RegExp(r'^the '), '')
+        .replaceFirst(RegExp(r'[_ ]+[jue][_ ]+t[-+_ ].*$'), '')
         .replaceAll('&', 'and')
         .replaceAll(RegExp(r'[^a-z0-9]+'), '');
   }
@@ -89,7 +97,12 @@ class MediaMetadataService {
   /// Resmi libretro-thumbnails GitHub reposunun gercek dosya indeksini indirip
   /// `/media/_index/{repo}.json` altinda onbellekler; boylece `(World 920513)`
   /// gibi bolge/surum ekleri olan gercek kapak/ekran goruntuleri %100 eslesir.
-  Future<List<String>> _loadRepoIndex(String repo) async {
+  Future<List<String>> _loadRepoIndex(String repo) => _indices.putIfAbsent(
+      repo,
+      () => _fetchIndex(repo).whenComplete(() {
+            _indices.remove(repo);
+          }));
+  Future<List<String>> _fetchIndex(String repo) async {
     if (_repoTreeIndex.containsKey(repo)) return _repoTreeIndex[repo]!;
     final Directory idxDir = Directory(p.join(_paths.mediaRoot.path, '_index'));
     final File idxFile = File(p.join(idxDir.path, '$repo.json'));
@@ -97,30 +110,32 @@ class MediaMetadataService {
       try {
         final List<dynamic> decoded =
             jsonDecode(await idxFile.readAsString()) as List<dynamic>;
-        final List<String> list = decoded.map((dynamic e) => e.toString()).toList();
+        final List<String> list =
+            decoded.map((dynamic e) => e.toString()).toList();
         _repoTreeIndex[repo] = list;
         return list;
       } catch (_) {}
     }
-    if (_repoIndexFetched.contains(repo)) return const <String>[];
-    _repoIndexFetched.add(repo);
+
     try {
       final http.Response res = await _http.get(
         Uri.parse(
           'https://api.github.com/repos/libretro-thumbnails/$repo/git/trees/master?recursive=1',
         ),
         headers: const <String, String>{
-          'User-Agent': 'ExonCore/0.1.9 (MediaIndex)',
+          'User-Agent': 'ExonCore/0.2.0 (MediaIndex)',
           'Accept': 'application/vnd.github+json',
         },
       ).timeout(const Duration(seconds: 12));
       if (res.statusCode >= 200 && res.statusCode < 300) {
         final Map<String, dynamic> body =
             jsonDecode(res.body) as Map<String, dynamic>;
-        final List<dynamic> tree = (body['tree'] as List<dynamic>?) ?? <dynamic>[];
+        final List<dynamic> tree =
+            (body['tree'] as List<dynamic>?) ?? <dynamic>[];
         final List<String> pngPaths = <String>[];
         for (final dynamic item in tree) {
-          final String pathStr = (item as Map<String, dynamic>)['path'] as String? ?? '';
+          final String pathStr =
+              (item as Map<String, dynamic>)['path'] as String? ?? '';
           if ((pathStr.startsWith('Named_Boxarts/') ||
                   pathStr.startsWith('Named_Snaps/')) &&
               pathStr.endsWith('.png')) {
@@ -160,7 +175,8 @@ class MediaMetadataService {
           break;
         }
       } else if (bestContains == null &&
-          norm.length >= 4 &&
+          target.length >= 5 &&
+          norm.length >= 5 &&
           (norm.startsWith(target) || target.startsWith(norm))) {
         bestContains = pathStr;
       }
@@ -254,19 +270,39 @@ class MediaMetadataService {
     required String languageCode,
     bool allowVideoDownload = true,
   }) async {
-    if (_inFlight.contains(game.id) || _attempted.contains(game.id)) {
+    if (_inFlight.contains(game.id) ||
+        (_attempted[game.id]?.isAfter(DateTime.now()) ?? false)) {
       return null;
     }
     _inFlight.add(game.id);
+    if (_running >= 4) {
+      final wait = Completer<void>();
+      _waiting.add(wait);
+      await wait.future;
+    } else {
+      _running++;
+    }
     try {
       final GameMediaCache cache = await hydrateGameMedia(
         game,
         languageCode: languageCode,
         allowVideoDownload: allowVideoDownload,
       );
-      _attempted.add(game.id);
+      _attempted[game.id] = DateTime.now().add(Duration(
+          minutes: cache.localCoverPath == null || cache.localHeroPath == null
+              ? 5
+              : 1440));
       return cache;
+    } catch (error) {
+      debugPrint('Medya yüklenemedi: ${game.id}: $error');
+      _attempted[game.id] = DateTime.now().add(const Duration(minutes: 2));
+      return null;
     } finally {
+      if (_waiting.isNotEmpty) {
+        _waiting.removeFirst().complete();
+      } else {
+        _running--;
+      }
       _inFlight.remove(game.id);
     }
   }
@@ -299,10 +335,18 @@ class MediaMetadataService {
       );
     }
 
-    String? localCover = await coverFile.exists() ? coverFile.path : null;
-    String? localHero = await heroFile.exists() ? heroFile.path : null;
+    String? localCover = await _cachedImage(coverFile);
+    String? localHero = await _cachedImage(heroFile);
     String? localVideo = await videoFile.exists() ? videoFile.path : null;
 
+    if (localCover == null &&
+        game.coverUrl != null &&
+        !game.coverUrl!.contains('archive.org/services/img')) {
+      localCover = await _downloadIfReachable(game.coverUrl!, coverFile);
+    }
+    if (localHero == null && game.heroUrl != null) {
+      localHero = await _downloadIfReachable(game.heroUrl!, heroFile);
+    }
     if (localCover == null) {
       final String? indexedCover = await _findIndexedRawUrl(
         game.platform,
@@ -315,6 +359,7 @@ class MediaMetadataService {
     }
     if (localCover == null) {
       for (final String url in _candidateBoxartUrls(game)) {
+        if (url == game.coverUrl) continue;
         localCover = await _downloadIfReachable(url, coverFile);
         if (localCover != null) break;
       }
@@ -331,11 +376,14 @@ class MediaMetadataService {
     }
     if (localHero == null) {
       for (final String url in _candidateHeroUrls(game)) {
+        if (url == game.heroUrl) continue;
         localHero = await _downloadIfReachable(url, heroFile);
         if (localHero != null) break;
       }
     }
-    if (allowVideoDownload && localVideo == null && game.previewVideoUrl != null) {
+    if (allowVideoDownload &&
+        localVideo == null &&
+        game.previewVideoUrl != null) {
       localVideo = await _downloadIfReachable(game.previewVideoUrl!, videoFile);
     }
 
@@ -364,7 +412,8 @@ class MediaMetadataService {
     if (await trCacheFile.exists()) {
       try {
         final Map<String, dynamic> cached =
-            jsonDecode(await trCacheFile.readAsString()) as Map<String, dynamic>;
+            jsonDecode(await trCacheFile.readAsString())
+                as Map<String, dynamic>;
         if (cached['source'] == originalText &&
             cached['descriptionTr'] is String &&
             (cached['descriptionTr'] as String).isNotEmpty) {
@@ -374,7 +423,8 @@ class MediaMetadataService {
     }
 
     if (_translator == null || originalText.trim().isEmpty) return null;
-    final String? translated = await _translator.translateToTurkish(originalText);
+    final String? translated =
+        await _translator.translateToTurkish(originalText);
     if (translated != null && translated.isNotEmpty) {
       await trCacheFile.writeAsString(
         const JsonEncoder.withIndent('  ').convert(<String, dynamic>{
@@ -389,17 +439,35 @@ class MediaMetadataService {
     return null;
   }
 
+  static bool _image(List<int> b) =>
+      b.length >= 12 &&
+      (listEquals(b.sublist(0, 8), [137, 80, 78, 71, 13, 10, 26, 10]) ||
+          (b[0] == 255 && b[1] == 216 && b[2] == 255) ||
+          String.fromCharCodes(b.take(3)) == 'GIF' ||
+          String.fromCharCodes(b.sublist(8, 12)) == 'WEBP');
+  Future<String?> _cachedImage(File file) async {
+    if (!await file.exists()) return null;
+    final handle = await file.open();
+    try {
+      return _image(await handle.read(12)) ? file.path : null;
+    } finally {
+      await handle.close();
+    }
+  }
+
   Future<String?> _downloadIfReachable(String url, File target) async {
     try {
       final http.Response res = await _http.get(
         Uri.parse(url),
         headers: const <String, String>{
-          'User-Agent': 'ExonCore/0.1.3 (MediaCache)',
+          'User-Agent': 'ExonCore/0.2.0 (MediaCache)',
         },
       ).timeout(const Duration(seconds: 8));
       if (res.statusCode >= 200 &&
           res.statusCode < 300 &&
-          res.bodyBytes.length > 256) {
+          (target.path.endsWith('.mp4')
+              ? res.bodyBytes.length > 256
+              : _image(res.bodyBytes))) {
         await target.writeAsBytes(res.bodyBytes, flush: true);
         return target.path;
       }

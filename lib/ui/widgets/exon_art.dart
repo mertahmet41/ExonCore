@@ -243,9 +243,15 @@ class ExonGameCover extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (game.media.localCoverPath != null &&
-        File(game.media.localCoverPath!).existsSync()) {
-      return Image.file(File(game.media.localCoverPath!), fit: BoxFit.cover);
+    final image = [game.media.localCoverPath, game.media.localHeroPath]
+        .whereType<String>()
+        .where((path) => File(path).existsSync())
+        .firstOrNull;
+    if (image != null) {
+      return Image.file(File(image),
+          fit: BoxFit.cover,
+          errorBuilder: (_, __, ___) =>
+              Center(child: Text(game.title, maxLines: 2)));
     }
     final PlatformSpec spec = PlatformCatalog.byPlatform(game.platform);
     final double hue = _hueForGame(game.id, game.platform);
@@ -373,6 +379,10 @@ class ExonHeroBackdrop extends StatelessWidget {
   Widget build(BuildContext context) {
     final double hue = _hueForGame(game.id, game.platform);
     final int pat = _patternIndex(game.id);
+    final image = [game.media.localHeroPath, game.media.localCoverPath]
+        .whereType<String>()
+        .where((path) => File(path).existsSync())
+        .firstOrNull;
     final String word = game.title
         .toUpperCase()
         .split(RegExp(r'\s+'))
@@ -383,9 +393,12 @@ class ExonHeroBackdrop extends StatelessWidget {
     return Stack(
       fit: StackFit.expand,
       children: <Widget>[
-        if (game.media.localHeroPath != null &&
-            File(game.media.localHeroPath!).existsSync())
-          Image.file(File(game.media.localHeroPath!), fit: BoxFit.cover)
+        if (image != null)
+          Image.file(File(image),
+              fit: BoxFit.cover,
+              errorBuilder: (_, __, ___) => CustomPaint(
+                  painter:
+                      _ArtPatternPainter(hue: hue, pattern: pat, isWide: true)))
         else ...<Widget>[
           CustomPaint(
             painter: _ArtPatternPainter(hue: hue, pattern: pat, isWide: true),

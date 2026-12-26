@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:archive/archive_io.dart';
@@ -11,6 +12,7 @@ import '../models/download_task.dart';
 import '../models/game.dart';
 import '../models/platform_core.dart';
 import 'storage_paths.dart';
+import 'store_catalog_service.dart' show StoreCatalogService;
 
 /// HTTP Range (Resume), MB/sn hiz, ETA, SHA-256 dogrulama ve ZIP cikarma
 /// destekli indirme kuyrugu motoru.
@@ -50,6 +52,10 @@ class DownloadManager extends ChangeNotifier {
     if (!game.isDownloadable) {
       throw StateError('Bu oyun icin indirme baglantisi tanimli degil.');
     }
+    if (!StoreCatalogService.validName(game.id) ||
+        !StoreCatalogService.accepts(game.fileName, game.platform)) {
+      throw const FormatException('Geçersiz oyun dosyası.');
+    }
     final DownloadTask? existing = taskById(game.id);
     if (existing != null &&
         existing.status != DownloadStatus.failed &&
@@ -63,7 +69,17 @@ class DownloadManager extends ChangeNotifier {
 
     final String safeName =
         game.fileName.isNotEmpty ? p.basename(game.fileName) : '${game.id}.rom';
-    final String target = p.join(romDir.path, safeName);
+    final arcadeName = game.platform == ExonPlatform.arcade
+        ? const {
+            'the punisher (world 930422).zip': 'punisher.zip',
+            'cadillacs and dinosaurs (world 930201).zip': 'dino.zip',
+            'knights of the round (world 911127).zip': 'knights.zip',
+            'warriors of fate (world 921002).zip': 'wof.zip',
+            'the king of dragons (us 910910).zip': 'kodu.zip',
+            'dynasty wars (us set 1).zip': 'dynwar.zip',
+          }[safeName.toLowerCase()]
+        : null;
+    final String target = p.join(romDir.path, arcadeName ?? safeName);
 
     final DownloadTask task = DownloadTask(
       id: game.id,
@@ -90,6 +106,11 @@ class DownloadManager extends ChangeNotifier {
   }) async {
     final String id = 'core_${platform.name}';
     final DownloadTask? existing = taskById(id);
+    if (existing?.status == DownloadStatus.paused ||
+        existing?.status == DownloadStatus.waitingNetwork) {
+      resume(id);
+      return taskById(id)!;
+    }
     if (existing != null &&
         existing.status != DownloadStatus.failed &&
         (existing.status != DownloadStatus.completed ||
@@ -161,6 +182,7 @@ class DownloadManager extends ChangeNotifier {
         bytesPerSecond: 0,
       ),
     );
+    _completeWaiters(id, null);
     _pump();
   }
 
@@ -186,6 +208,8 @@ class DownloadManager extends ChangeNotifier {
     if (await part.exists()) {
       await part.delete();
     }
+    final source = File('${part.path}.source');
+    if (await source.exists()) await source.delete();
     _queue.removeWhere((DownloadTask t) => t.id == id);
     _completeWaiters(id, null);
     notifyListeners();
@@ -209,6 +233,21 @@ class DownloadManager extends ChangeNotifier {
   File _partFile(String id) =>
       File(p.join(_paths.tempDownloadsRoot.path, '$id.part'));
 
+  Future<bool> _isWebPage(File file) async {
+    final input = await file.open();
+    try {
+      final head =
+          String.fromCharCodes(await input.read(512)).trimLeft().toLowerCase();
+      return head.startsWith('<!doctype html') ||
+          head.startsWith('<html') ||
+          head.startsWith('<?xml') ||
+          head.contains('<title>just a moment') ||
+          head.startsWith('{"error"');
+    } finally {
+      await input.close();
+    }
+  }
+
   Future<void> _runTransfer(DownloadTask initial) async {
     final _ActiveTransfer transfer = _ActiveTransfer();
     _active[initial.id] = transfer;
@@ -218,10 +257,21 @@ class DownloadManager extends ChangeNotifier {
       final File part = _partFile(initial.id);
       int existingBytes = await part.exists() ? await part.length() : 0;
 
+      final sourceFile = File('${part.path}.source');
+      final fingerprint = sha256.convert(utf8.encode(initial.url)).toString();
+      if (existingBytes > 0 &&
+          (await _isWebPage(part) ||
+              (await sourceFile.exists() &&
+                  await sourceFile.readAsString() != fingerprint))) {
+        await part.delete();
+        existingBytes = 0;
+      }
+      await sourceFile.writeAsString(fingerprint);
       if (transfer.cancelled) return;
       final http.Request req = http.Request('GET', Uri.parse(initial.url));
+      req.headers[HttpHeaders.acceptEncodingHeader] = 'identity';
       req.headers[HttpHeaders.userAgentHeader] =
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ExonCore/0.1.2';
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ExonCore/0.2.0';
       if (existingBytes > 0) {
         req.headers[HttpHeaders.rangeHeader] = 'bytes=$existingBytes-';
       }
@@ -252,14 +302,18 @@ class DownloadManager extends ChangeNotifier {
       }
       if (resp.statusCode != 200 && resp.statusCode != 206) {
         await resp.stream.listen((_) {}).cancel();
-        throw HttpException('Sunucu hatasi: HTTP ${resp.statusCode}');
+        if ([401, 403, 429].contains(resp.statusCode)) {
+          throw HttpException(
+              'Kaynak erişimi reddetti (HTTP ${resp.statusCode}). Başka bir doğrudan bağlantı ekleyin.');
+        }
+        throw HttpException('Sunucu hatası: HTTP ${resp.statusCode}');
       }
 
       if (resp.headers['content-type']?.toLowerCase().startsWith('text/html') ??
           false) {
         await resp.stream.listen((_) {}).cancel();
         throw const FormatException(
-            'İndirme bağlantısı oyun yerine bir web sayfası döndürdü.');
+            'Kaynak oyun yerine web sayfası döndürdü. Kaynaklar bölümüne doğrudan dosya bağlantısını ekleyin.');
       }
       final bool isResume = resp.statusCode == 206 && existingBytes > 0;
       if (resp.statusCode == 206) {
@@ -270,6 +324,13 @@ class DownloadManager extends ChangeNotifier {
             int.parse(range[2]!) + 1 != int.parse(range[3]!)) {
           await resp.stream.listen((_) {}).cancel();
           if (await part.exists()) await part.delete();
+          if (existingBytes > 0) {
+            _updateTask(
+                initial.id,
+                (t) => t.copyWith(
+                    status: DownloadStatus.queued, receivedBytes: 0));
+            return;
+          }
           throw const FormatException(
               'Sunucu eksik veya hatalı bir dosya aralığı döndürdü.');
         }
@@ -345,6 +406,21 @@ class DownloadManager extends ChangeNotifier {
         ),
       );
 
+      if (await _isWebPage(part)) {
+        await part.delete();
+        throw const FormatException(
+            'Oyun yerine doğrulama sayfası geldi. Farklı bir doğrudan dosya bağlantısı kullanın.');
+      }
+      if (initial.type == DownloadItemType.rom &&
+          initial.targetPath.toLowerCase().endsWith('.nes')) {
+        final head =
+            await part.openRead(0, 4).expand((chunk) => chunk).toList();
+        if (!listEquals(head, [78, 69, 83, 26]) &&
+            !listEquals(head, [85, 78, 73, 70])) {
+          await part.delete();
+          throw const FormatException('Geçerli bir NES dosyası değil.');
+        }
+      }
       if (initial.expectedSha256 != null &&
           initial.expectedSha256!.isNotEmpty) {
         final Digest digest = await sha256.bind(part.openRead()).first;
@@ -399,6 +475,11 @@ class DownloadManager extends ChangeNotifier {
         ),
       );
 
+      try {
+        if (await sourceFile.exists()) await sourceFile.delete();
+      } on FileSystemException catch (error) {
+        debugPrint('İndirme bilgisi temizlenemedi: $error');
+      }
       final DownloadTask? finished = taskById(initial.id);
       if (finished != null) {
         onTaskCompleted?.call(finished, resolvedPath, resolvedPlatform);
@@ -418,7 +499,7 @@ class DownloadManager extends ChangeNotifier {
       _completeWaiters(initial.id, null);
     } catch (e) {
       final task = taskById(initial.id);
-      if (task?.status == DownloadStatus.extracting) {
+      if (task?.status == DownloadStatus.extracting || e is FormatException) {
         final part = _partFile(initial.id);
         if (await part.exists()) await part.delete();
       }
@@ -453,8 +534,13 @@ class DownloadManager extends ChangeNotifier {
     try {
       final archive = ZipDecoder().decodeBuffer(input);
       final extension = p.extension(expectedTarget.path).toLowerCase();
-      final libraries = archive.files.where(
-          (f) => f.isFile && p.extension(f.name).toLowerCase() == extension);
+      final libraries = archive.files.where((f) =>
+          f.isFile &&
+          p.extension(f.name).toLowerCase() == extension &&
+          p
+                  .basenameWithoutExtension(f.name)
+                  .replaceFirst(RegExp(r'_android$'), '') ==
+              p.basenameWithoutExtension(expectedTarget.path));
       if (libraries.length != 1 || libraries.single.size == 0) {
         throw const FormatException(
             'Çekirdek arşivinde uygun kitaplık bulunamadı.');
@@ -541,6 +627,13 @@ class DownloadManager extends ChangeNotifier {
       for (final ArchiveFile entry in archive) {
         if (!entry.isFile) continue;
         final String name = p.basename(entry.name);
+        if (!StoreCatalogService.validName(name)) continue;
+        if (initialPlatform == ExonPlatform.genesis &&
+            name.toLowerCase().endsWith('.bin')) {
+          consoleRomEntry = entry;
+          detectedConsolePlatform = ExonPlatform.genesis;
+          break;
+        }
         final PlatformSpec? spec = PlatformCatalog.detectFromFilename(name);
         if (spec != null && spec.platform != ExonPlatform.arcade) {
           if (spec.platform == ExonPlatform.psp &&
@@ -576,7 +669,11 @@ class DownloadManager extends ChangeNotifier {
         }
         extracted = outPath;
         platform = detectedConsolePlatform;
-      } else if (archive.files.isEmpty ||
+      } else if (!archive.files.any((e) =>
+              e.isFile &&
+              e.size > 0 &&
+              !const {'.png', '.jpg', '.gif', '.txt', '.html', '.xml', '.pdf'}
+                  .contains(p.extension(e.name).toLowerCase())) ||
           initialPlatform != ExonPlatform.arcade) {
         throw const FormatException('Arşivde desteklenen bir oyun bulunamadı.');
       }

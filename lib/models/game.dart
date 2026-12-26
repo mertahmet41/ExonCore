@@ -125,6 +125,7 @@ class GameEntry {
     ExonPlatform? platform,
     String? localRomPath,
     bool? isInstalled,
+    bool clearLocal = false,
     GameMediaCache? media,
   }) {
     return GameEntry(
@@ -144,7 +145,7 @@ class GameEntry {
       coverUrl: coverUrl,
       heroUrl: heroUrl,
       previewVideoUrl: previewVideoUrl,
-      localRomPath: localRomPath ?? this.localRomPath,
+      localRomPath: clearLocal ? null : localRomPath ?? this.localRomPath,
       isInstalled: isInstalled ?? this.isInstalled,
       media: media ?? this.media,
     );

@@ -86,9 +86,13 @@ class _StoreViewState extends State<StoreView> {
                           onChanged: (String v) => widget.catalogService
                               .updateQuery(q.copyWith(searchText: v)),
                           onSubmitted: (String v) {
+                            if (_isUrl(v)) {
+                              _addUrl(v, q.platform);
+                              return;
+                            }
                             if (v.trim().isNotEmpty &&
                                 widget.catalogService.filteredGames().isEmpty) {
-                              widget.catalogService.searchArchiveOrgLive(
+                              widget.catalogService.searchOnline(
                                 v,
                                 platform: q.platform,
                               );
@@ -96,7 +100,7 @@ class _StoreViewState extends State<StoreView> {
                           },
                           decoration: InputDecoration(
                             hintText:
-                                'Oyun ara... (ekli kaynaklarda veya Enter ile Archive.org)',
+                                'Oyun ara veya doğrudan bağlantı yapıştır',
                             prefixIcon: const Icon(Icons.search, size: 20),
                             suffixIcon: q.searchText.isNotEmpty
                                 ? IconButton(
@@ -119,23 +123,19 @@ class _StoreViewState extends State<StoreView> {
                             onPressed: widget.catalogService.isScanning ||
                                     _searchCtrl.text.trim().isEmpty
                                 ? null
-                                : () => widget.catalogService
-                                    .searchArchiveOrgLive(_searchCtrl.text,
-                                        platform: q.platform))
+                                : () => _search(q.platform))
                       else
                         ElevatedButton.icon(
                           onPressed: widget.catalogService.isScanning ||
                                   _searchCtrl.text.trim().isEmpty
                               ? null
-                              : () =>
-                                  widget.catalogService.searchArchiveOrgLive(
-                                    _searchCtrl.text,
-                                    platform: q.platform,
-                                  ),
+                              : () => _search(q.platform),
                           icon: const Icon(Icons.travel_explore, size: 18),
                           label: Text(widget.catalogService.isScanning
                               ? 'Aranıyor...'
-                              : 'Çevrimiçi Ara'),
+                              : _isUrl(_searchCtrl.text)
+                                  ? 'Kaynak Ekle'
+                                  : 'Çevrimiçi Ara'),
                         ),
                       const SizedBox(width: 10),
                       if (compact)
@@ -249,6 +249,11 @@ class _StoreViewState extends State<StoreView> {
                               q.copyWith(sortBy: StoreSortBy.popularity)),
                         ),
                         _StoreChip(
+                            label: 'Yeni Eklenenler',
+                            selected: q.sortBy == StoreSortBy.recent,
+                            onTap: () => widget.catalogService.updateQuery(
+                                q.copyWith(sortBy: StoreSortBy.recent))),
+                        _StoreChip(
                           label: 'Yıl',
                           selected: q.sortBy == StoreSortBy.newestYear,
                           onTap: () => widget.catalogService.updateQuery(
@@ -326,23 +331,7 @@ class _StoreViewState extends State<StoreView> {
                 itemCount: games.length,
                 itemBuilder: (BuildContext context, int i) {
                   final GameEntry g = games[i];
-                  // Arka planda otomatik kapak + metadata yukleme
-                  if (g.media.localCoverPath == null &&
-                      g.media.localHeroPath == null) {
-                    widget.mediaService
-                        .hydrateIfNeeded(
-                      g,
-                      languageCode: widget.languageCode,
-                    )
-                        .then((GameMediaCache? cache) {
-                      if (cache != null &&
-                          (cache.localCoverPath != null ||
-                              cache.localHeroPath != null ||
-                              cache.translatedDescriptionTr != null)) {
-                        widget.catalogService.updateGameMedia(g.id, cache);
-                      }
-                    });
-                  }
+                  widget.catalogService.artworkFor(g);
                   final DownloadTask? dl =
                       widget.downloadManager.taskById(g.id);
                   return _StoreVitrinCard(
@@ -358,6 +347,41 @@ class _StoreViewState extends State<StoreView> {
     );
   }
 
+  bool _isUrl(String value) =>
+      RegExp(r'^https?://', caseSensitive: false).hasMatch(value.trim());
+  void _search(ExonPlatform? platform) {
+    final value = _searchCtrl.text.trim();
+    if (_isUrl(value)) {
+      _addUrl(value, platform);
+      return;
+    }
+    widget.catalogService.searchOnline(value, platform: platform);
+  }
+
+  Future<void> _addUrl(String value, ExonPlatform? platform) async {
+    if (widget.catalogService.isScanning) return;
+    try {
+      final count = await widget.catalogService
+          .importFromUrl(value, forcedPlatform: platform);
+      if (!mounted) return;
+      _searchCtrl.clear();
+      widget.catalogService.resetFilters();
+      if (count > 0) {
+        widget.catalogService
+            .updateQuery(const StoreQuery(sortBy: StoreSortBy.recent));
+      }
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(count > 0
+              ? '$count oyun eklendi.'
+              : 'Yeni oyun bulunamadı. ZIP için platform seçin veya doğrudan dosya bağlantısı kullanın.')));
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Kaynak eklenemedi: $error')));
+      }
+    }
+  }
+
   void _activate(GameEntry g) {
     final dl = widget.downloadManager.taskById(g.id);
     if (g.isInstalled) {
@@ -368,12 +392,14 @@ class _StoreViewState extends State<StoreView> {
       widget.onOpenDownloads();
     } else if (g.isDownloadable) {
       widget.downloadManager.enqueueGame(g);
+      widget.onOpenDownloads();
     } else {
       widget.onOpenSourcesSettings();
     }
   }
 
   Widget _feature(GameEntry g, bool compact) {
+    widget.catalogService.artworkFor(g);
     final dl = widget.downloadManager.taskById(g.id);
     final active = dl != null &&
         dl.status != DownloadStatus.completed &&

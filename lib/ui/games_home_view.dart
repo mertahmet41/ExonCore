@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../services/app_settings_service.dart';
 
 import '../models/download_task.dart';
 import '../models/game.dart';
@@ -17,6 +18,8 @@ import 'widgets/exon_art.dart';
 class GamesHomeView extends StatefulWidget {
   const GamesHomeView({
     super.key,
+    this.preferences = const AppSettings(),
+    this.onEditHome,
     required this.catalogService,
     required this.profileService,
     required this.downloadManager,
@@ -28,6 +31,8 @@ class GamesHomeView extends StatefulWidget {
     required this.onOpenInLibrary,
   });
 
+  final AppSettings preferences;
+  final VoidCallback? onEditHome;
   final StoreCatalogService catalogService;
   final ProfileService profileService;
   final DownloadManager downloadManager;
@@ -56,6 +61,7 @@ class _GamesHomeViewState extends State<GamesHomeView> {
   @override
   void didUpdateWidget(covariant GamesHomeView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.preferences != widget.preferences) _invalidateRows();
     if (oldWidget.catalogService != widget.catalogService ||
         oldWidget.profileService != widget.profileService) {
       oldWidget.catalogService.removeListener(_invalidateRows);
@@ -91,10 +97,18 @@ class _GamesHomeViewState extends State<GamesHomeView> {
 
         final profile = widget.profileService.activeProfile;
         final rows = _rows ??= _buildRows(all, profile);
-        final GameEntry heroGame = all.firstWhere(
-          (GameEntry g) => g.id == _selectedGameId,
-          orElse: () => rows.first.games.first,
-        );
+        if (rows.isEmpty) {
+          return Center(
+              child: OutlinedButton.icon(
+                  onPressed: widget.onEditHome,
+                  icon: const Icon(Icons.tune),
+                  label: const Text('Ana sayfayı düzenle')));
+        }
+        final GameEntry heroGame = rows.expand((row) => row.games).firstWhere(
+              (GameEntry g) => g.id == _selectedGameId,
+              orElse: () => rows.first.games.first,
+            );
+        widget.catalogService.artworkFor(heroGame);
         final PlatformSpec spec = PlatformCatalog.byPlatform(heroGame.platform);
         final DownloadTask? dl = widget.downloadManager.taskById(heroGame.id);
 
@@ -321,6 +335,7 @@ class _GamesHomeViewState extends State<GamesHomeView> {
                                   const SizedBox(width: 16),
                               itemBuilder: (BuildContext context, int i) {
                                 final GameEntry g = row.games[i];
+                                widget.catalogService.artworkFor(g);
                                 final bool sel = g.id == heroGame.id;
                                 final DownloadTask? q =
                                     widget.downloadManager.taskById(g.id);
@@ -361,29 +376,37 @@ class _GamesHomeViewState extends State<GamesHomeView> {
 
   List<_HomeRow> _buildRows(List<GameEntry> all, UserProfile? profile) {
     final List<_HomeRow> out = <_HomeRow>[];
-    final recent = all
-        .where((g) => profile?.gameStats[g.id]?.lastPlayedAt != null)
-        .toList()
-      ..sort((a, b) => profile!.gameStats[b.id]!.lastPlayedAt!
-          .compareTo(profile.gameStats[a.id]!.lastPlayedAt!));
-    if (recent.isNotEmpty) out.add(_HomeRow('Son Oynananlar', recent));
-    final sorted = all.toList()..sort((a, b) => a.title.compareTo(b.title));
-    void addRow(String title, bool Function(GameEntry) accepts) {
-      final games = sorted.where(accepts).toList();
-      if (games.isNotEmpty) out.add(_HomeRow(title, games));
+    final sorted = all.toList()
+      ..sort((a, b) {
+        if (a.isInstalled != b.isInstalled) return a.isInstalled ? -1 : 1;
+        return a.title.compareTo(b.title);
+      });
+    final seen = <String>{};
+    for (final key in widget.preferences.homeRows) {
+      final candidates = sorted
+          .where((g) => switch (key) {
+                'recent' => profile?.gameStats[g.id]?.lastPlayedAt != null,
+                'favorites' => profile?.gameStats[g.id]?.isFavorite == true,
+                'installed' => g.isInstalled,
+                'arcade' => g.platform == ExonPlatform.arcade ||
+                    g.platform == ExonPlatform.atari,
+                'portable' => g.platform == ExonPlatform.gba ||
+                    g.platform == ExonPlatform.psp,
+                'catalog' => true,
+                _ => false
+              })
+          .toList();
+      if (key == 'recent') {
+        candidates.sort((a, b) => profile!.gameStats[b.id]!.lastPlayedAt!
+            .compareTo(profile.gameStats[a.id]!.lastPlayedAt!));
+      }
+      final games = candidates
+          .where(
+              (g) => seen.add(StoreCatalogService.canonicalTitleKey(g.title)))
+          .take(widget.preferences.homeLimit)
+          .toList();
+      if (games.isNotEmpty) out.add(_HomeRow(homeLabels[key]!, games));
     }
-
-    addRow('Favoriler', (g) => profile?.gameStats[g.id]?.isFavorite == true);
-    addRow(
-        'Arcade Klasikleri',
-        (g) =>
-            g.platform == ExonPlatform.arcade ||
-            g.platform == ExonPlatform.atari);
-    addRow(
-        'Taşınabilir Efsaneler',
-        (g) =>
-            g.platform == ExonPlatform.gba || g.platform == ExonPlatform.psp);
-    out.add(_HomeRow('Kütüphanendeki Tüm Oyunlar', sorted));
     return out;
   }
 }
@@ -437,20 +460,15 @@ class _GamePosterCard extends StatefulWidget {
 }
 
 class _GamePosterCardState extends State<_GamePosterCard> {
-  bool _hovered = false;
-  bool _focused = false;
-
   @override
   Widget build(BuildContext context) {
-    final bool active = widget.selected || _hovered || _focused;
+    final bool active = widget.selected;
     return FocusableActionDetector(
       autofocus: widget.autofocus,
-      onShowHoverHighlight: (bool v) {
-        setState(() => _hovered = v);
+      onFocusChange: (v) {
         if (v) widget.onFocus();
       },
-      onShowFocusHighlight: (bool v) {
-        setState(() => _focused = v);
+      onShowHoverHighlight: (bool v) {
         if (v) widget.onFocus();
       },
       actions: <Type, Action<Intent>>{

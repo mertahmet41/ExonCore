@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../models/download_task.dart';
+import '../services/store_catalog_service.dart';
+import 'widgets/exon_art.dart';
 import '../services/download_manager.dart';
 import '../theme/exon_theme.dart';
 
@@ -10,19 +12,31 @@ class DownloadDrawerSheet extends StatelessWidget {
   const DownloadDrawerSheet({
     super.key,
     required this.downloadManager,
+    this.catalog,
   });
 
   final DownloadManager downloadManager;
+  final StoreCatalogService? catalog;
 
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
       animation: downloadManager,
       builder: (BuildContext context, Widget? _) {
-        final List<DownloadTask> tasks = downloadManager.queue;
+        final tasks = downloadManager.queue;
+        final wide = MediaQuery.sizeOf(context).width >= 950;
+        final primary = tasks
+                .where((t) => t.status == DownloadStatus.downloading)
+                .firstOrNull ??
+            tasks
+                .where((t) => t.status != DownloadStatus.completed)
+                .firstOrNull ??
+            tasks.firstOrNull;
+        final rest = tasks.where((t) => t != primary).toList();
+        final inset = wide ? 48.0 : 14.0;
         return Container(
           height: (MediaQuery.sizeOf(context).height * .62).clamp(0.0, 576.0),
-          padding: const EdgeInsets.fromLTRB(28, 20, 28, 24),
+          padding: EdgeInsets.fromLTRB(inset, 12, inset, 16),
           decoration: const BoxDecoration(
             color: ExonColors.bg1,
             border: Border(top: BorderSide(color: ExonColors.line2)),
@@ -32,14 +46,14 @@ class DownloadDrawerSheet extends StatelessWidget {
             children: <Widget>[
               Row(
                 children: <Widget>[
-                  const Text(
-                    'İndirme Kuyruğu',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w800,
-                      color: ExonColors.textPrimary,
-                    ),
-                  ),
+                  const Flexible(
+                      child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text('İndirme Kuyruğu',
+                              style: TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w700,
+                                  color: ExonColors.textPrimary)))),
                   const SizedBox(width: 12),
                   Text(
                     '${tasks.length} öğe',
@@ -61,114 +75,179 @@ class DownloadDrawerSheet extends StatelessWidget {
                           style: TextStyle(color: ExonColors.textSecondary),
                         ),
                       )
-                    : ListView.separated(
-                        itemCount: tasks.length,
-                        separatorBuilder: (_, __) => const SizedBox(height: 10),
-                        itemBuilder: (BuildContext context, int i) {
-                          final DownloadTask t = tasks[i];
-                          return Container(
-                            padding: const EdgeInsets.all(14),
-                            decoration: BoxDecoration(
-                              color: ExonColors.surface,
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(color: ExonColors.line),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: <Widget>[
-                                Row(
-                                  children: <Widget>[
-                                    Expanded(
-                                      child: Text(
-                                        t.title,
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.w700,
-                                          color: ExonColors.textPrimary,
-                                        ),
-                                      ),
-                                    ),
-                                    Flexible(
-                                        child: Text(
-                                      _statusText(t),
-                                      style: const TextStyle(
-                                        fontSize: 12,
-                                        color: ExonColors.textSecondary,
-                                      ),
-                                    )),
-                                    const SizedBox(width: 12),
-                                    if (t.status ==
-                                            DownloadStatus.downloading ||
-                                        t.status == DownloadStatus.queued)
-                                      IconButton(
-                                        tooltip: 'Duraklat',
-                                        icon: const Icon(Icons.pause, size: 18),
-                                        onPressed: () =>
-                                            downloadManager.pause(t.id),
-                                      )
-                                    else if (t.status ==
-                                            DownloadStatus.paused ||
-                                        t.status ==
-                                            DownloadStatus.waitingNetwork ||
-                                        t.status == DownloadStatus.failed)
-                                      IconButton(
-                                        tooltip: 'Devam Et',
-                                        icon: const Icon(Icons.play_arrow,
-                                            size: 18),
-                                        onPressed: () =>
-                                            downloadManager.resume(t.id),
-                                      ),
-                                    IconButton(
-                                      tooltip: 'Kuyruktan Kaldır',
-                                      icon: const Icon(Icons.close, size: 18),
-                                      onPressed: () =>
-                                          downloadManager.cancel(t.id),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 8),
-                                TweenAnimationBuilder<double>(
-                                    key: ValueKey(t.id),
-                                    tween: Tween(end: t.progress),
-                                    duration: const Duration(milliseconds: 250),
-                                    builder: (_, value, __) =>
-                                        LinearProgressIndicator(
-                                          value: t.totalBytes == 0 &&
-                                                  t.status ==
-                                                      DownloadStatus.downloading
-                                              ? null
-                                              : value,
-                                          minHeight: 4,
-                                          backgroundColor: ExonColors.line,
-                                          valueColor:
-                                              AlwaysStoppedAnimation<Color>(
-                                            t.status == DownloadStatus.completed
-                                                ? ExonColors.ok
-                                                : t.status ==
-                                                        DownloadStatus.failed
-                                                    ? ExonColors.err
-                                                    : ExonColors.warn,
-                                          ),
-                                        )),
-                                if (t.errorMessage != null) ...<Widget>[
-                                  const SizedBox(height: 6),
-                                  Text(
-                                    t.errorMessage!,
-                                    style: const TextStyle(
-                                      fontSize: 11,
-                                      color: ExonColors.err,
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          );
-                        },
-                      ),
+                    : wide && primary != null
+                        ? Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                                Expanded(
+                                    flex: 14,
+                                    child: ListView(children: [
+                                      _task(primary, large: true)
+                                    ])),
+                                const SizedBox(width: 24),
+                                Expanded(
+                                    flex: 10,
+                                    child: ListView(children: [
+                                      const Text('SIRADAKİLER',
+                                          style: TextStyle(
+                                              fontSize: 11,
+                                              letterSpacing: 1.6,
+                                              color: ExonColors.textMuted)),
+                                      const SizedBox(height: 10),
+                                      if (rest.isEmpty)
+                                        const Text('Kuyrukta başka öğe yok.'),
+                                      for (final task in rest)
+                                        Padding(
+                                            padding: const EdgeInsets.only(
+                                                bottom: 10),
+                                            child: _task(task))
+                                    ]))
+                              ])
+                        : ListView.separated(
+                            itemCount: tasks.length,
+                            separatorBuilder: (_, __) =>
+                                const SizedBox(height: 10),
+                            itemBuilder: (_, i) => _task(tasks[i])),
               ),
             ],
           ),
         );
       },
+    );
+  }
+
+  Widget _metric(String key, String value) =>
+      Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(key,
+            style: const TextStyle(color: ExonColors.textMuted, fontSize: 11)),
+        Text(value,
+            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600))
+      ]);
+  Widget _task(DownloadTask t, {bool large = false}) {
+    final game =
+        large ? catalog?.allGames.where((g) => g.id == t.id).firstOrNull : null;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: ExonColors.surface,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: ExonColors.line),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          if (large)
+            Row(children: [
+              if (game != null)
+                SizedBox(
+                    width: 104, height: 138, child: ExonGameCover(game: game)),
+              const SizedBox(width: 16),
+              Expanded(
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                    ExonBadge(label: t.platform.name.toUpperCase()),
+                    const SizedBox(height: 10),
+                    Text(t.title,
+                        style: const TextStyle(
+                            fontSize: 19, fontWeight: FontWeight.w700)),
+                    Text(_statusText(t),
+                        style:
+                            const TextStyle(color: ExonColors.textSecondary)),
+                  ]))
+            ]),
+          if (large)
+            Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Wrap(spacing: 18, runSpacing: 10, children: [
+                  _metric('İNDİRİLEN',
+                      '${(t.receivedBytes / 1048576).toStringAsFixed(1)} MB'),
+                  _metric(
+                      'TOPLAM',
+                      t.totalBytes == 0
+                          ? '—'
+                          : '${(t.totalBytes / 1048576).toStringAsFixed(1)} MB'),
+                  _metric('HIZ', '${t.speedMbPerSec.toStringAsFixed(1)} MB/sn'),
+                  _metric(
+                      'KALAN', t.eta == null ? '—' : '${t.eta!.inSeconds} sn')
+                ])),
+          Row(
+            children: <Widget>[
+              if (large) const Spacer(),
+              if (!large)
+                Expanded(
+                  child: Text(
+                    t.title,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: ExonColors.textPrimary,
+                    ),
+                  ),
+                ),
+              if (!large)
+                Flexible(
+                    child: Text(
+                  _statusText(t),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: ExonColors.textSecondary,
+                  ),
+                )),
+              const SizedBox(width: 12),
+              if (t.status == DownloadStatus.downloading ||
+                  t.status == DownloadStatus.queued)
+                IconButton(
+                  tooltip: 'Duraklat',
+                  icon: const Icon(Icons.pause, size: 18),
+                  onPressed: () => downloadManager.pause(t.id),
+                )
+              else if (t.status == DownloadStatus.paused ||
+                  t.status == DownloadStatus.waitingNetwork ||
+                  t.status == DownloadStatus.failed)
+                IconButton(
+                  tooltip: 'Devam Et',
+                  icon: const Icon(Icons.play_arrow, size: 18),
+                  onPressed: () => downloadManager.resume(t.id),
+                ),
+              IconButton(
+                tooltip: 'Kuyruktan Kaldır',
+                icon: const Icon(Icons.close, size: 18),
+                onPressed: () => downloadManager.cancel(t.id),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          TweenAnimationBuilder<double>(
+              key: ValueKey(t.id),
+              tween: Tween(end: t.progress),
+              duration: const Duration(milliseconds: 250),
+              builder: (_, value, __) => LinearProgressIndicator(
+                    value: t.totalBytes == 0 &&
+                            t.status == DownloadStatus.downloading
+                        ? null
+                        : value,
+                    minHeight: 4,
+                    backgroundColor: ExonColors.line,
+                    valueColor: AlwaysStoppedAnimation<Color>(
+                      t.status == DownloadStatus.completed
+                          ? ExonColors.ok
+                          : t.status == DownloadStatus.failed
+                              ? ExonColors.err
+                              : ExonColors.warn,
+                    ),
+                  )),
+          if (t.errorMessage != null) ...<Widget>[
+            const SizedBox(height: 6),
+            Text(
+              t.errorMessage!,
+              style: const TextStyle(
+                fontSize: 11,
+                color: ExonColors.err,
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 

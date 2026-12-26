@@ -1,3 +1,5 @@
+import 'dart:io';
+import 'package:path/path.dart' as p;
 import 'package:flutter/material.dart';
 
 import '../models/download_task.dart';
@@ -122,6 +124,7 @@ class _LibraryViewState extends State<LibraryView> {
                 orElse: () => items.first,
               );
 
+        if (selected != null) widget.catalogService.artworkFor(selected);
         final List<DownloadTask> activeQueue = widget.downloadManager.queue
             .where((DownloadTask t) => t.status != DownloadStatus.completed)
             .toList();
@@ -404,6 +407,73 @@ class _LibraryViewState extends State<LibraryView> {
     );
   }
 
+  Widget _saveRow(File save) {
+    final image = File(p.setExtension(save.path, '.png'));
+    final stamp = save.lastModifiedSync().toLocal();
+    return Container(
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+            color: ExonColors.bg1,
+            border: Border.all(color: ExonColors.line),
+            borderRadius: BorderRadius.circular(6)),
+        child: Row(children: [
+          if (image.existsSync())
+            Image.file(image,
+                width: 72,
+                height: 48,
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => const Icon(Icons.save_outlined)),
+          const SizedBox(width: 12),
+          Expanded(
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                Text(
+                    'Slot ${p.basenameWithoutExtension(save.path).split('_').last}',
+                    style: const TextStyle(fontWeight: FontWeight.w700)),
+                Text(
+                    '${stamp.day}.${stamp.month}.${stamp.year} • ${stamp.hour}:${stamp.minute.toString().padLeft(2, '0')}',
+                    style: const TextStyle(
+                        fontSize: 12, color: ExonColors.textSecondary))
+              ]))
+        ]));
+  }
+
+  Future<void> _deleteGame(GameEntry game) async {
+    final ok = await showExonDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+                title: const Text('Oyun dosyasını sil?'),
+                content: Text(
+                    '${game.title} için aşağıdaki dosya silinecek. Kayıtlar, profil ve varsa ek disk parçaları korunur.\n\n${game.localRomPath}'),
+                actions: [
+                  TextButton(
+                      autofocus: true,
+                      onPressed: () => Navigator.pop(ctx, false),
+                      child: const Text('Vazgeç')),
+                  TextButton(
+                      onPressed: () => Navigator.pop(ctx, true),
+                      child: const Text('Dosyayı sil',
+                          style: TextStyle(color: ExonColors.err)))
+                ]));
+    if (ok != true || !mounted) return;
+    try {
+      final manager = widget.downloadManager;
+      await widget.catalogService.uninstall(game);
+      if (manager.taskById(game.id) != null) await manager.cancel(game.id);
+      if (!mounted) return;
+      setState(() => _selectedId = null);
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Oyun kaldırıldı. Kayıtların korundu.')));
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Kaldırılamadı: $error')));
+      }
+    }
+  }
+
   Widget _buildDetail(
     BuildContext context,
     GameEntry g,
@@ -418,6 +488,9 @@ class _LibraryViewState extends State<LibraryView> {
         widget.profileService.playSecondsForActiveProfile(g.id);
     final int totalSec =
         widget.profileService.totalPlaySecondsAcrossAllProfiles(g.id);
+    final saves = widget.catalogService
+        .saveSlots(activeProfile?.id ?? 'default_profile', g);
+    final narrow = MediaQuery.sizeOf(context).width < 1000;
     final bool isFav = activeProfile?.gameStats[g.id]?.isFavorite == true;
 
     return SingleChildScrollView(
@@ -498,7 +571,8 @@ class _LibraryViewState extends State<LibraryView> {
           // Aksiyon Bari (mockup .ld-actionbar)
           Container(
             width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 36, vertical: 18),
+            padding: EdgeInsets.symmetric(
+                horizontal: narrow ? 16 : 36, vertical: 18),
             decoration: const BoxDecoration(
               color: ExonColors.bg1,
               border: Border(
@@ -557,16 +631,25 @@ class _LibraryViewState extends State<LibraryView> {
                   icon: Icon(isFav ? Icons.star : Icons.star_border, size: 18),
                   label: Text(isFav ? 'Favoride' : 'Favori'),
                 ),
+                if (g.isInstalled && !activeDl)
+                  OutlinedButton.icon(
+                      icon: const Icon(Icons.delete_outline, size: 18),
+                      label: const Text('Oyunu sil'),
+                      onPressed: () => _deleteGame(g)),
               ],
             ),
           ),
           // 2 Sutunlu Bilgi ve Save State Panelleri (mockup .ld-body)
           Padding(
-            padding: const EdgeInsets.fromLTRB(36, 24, 36, 36),
-            child: Row(
+            padding:
+                EdgeInsets.fromLTRB(narrow ? 16 : 36, 24, narrow ? 16 : 36, 36),
+            child: Flex(
+              direction: narrow ? Axis.vertical : Axis.horizontal,
+              mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                Expanded(
+                Flexible(
+                  fit: narrow ? FlexFit.loose : FlexFit.tight,
                   flex: 13,
                   child: Container(
                     padding: const EdgeInsets.all(20),
@@ -609,7 +692,7 @@ class _LibraryViewState extends State<LibraryView> {
                         ),
                         const SizedBox(height: 14),
                         Text(
-                          '/roms/${spec.dirName}/${g.fileName}',
+                          '/roms/${spec.dirName}/${g.isInstalled && g.localRomPath != null ? p.basename(g.localRomPath!) : g.fileName}',
                           style: const TextStyle(
                             fontFamily: 'monospace',
                             fontSize: 12,
@@ -620,8 +703,9 @@ class _LibraryViewState extends State<LibraryView> {
                     ),
                   ),
                 ),
-                const SizedBox(width: 20),
-                Expanded(
+                const SizedBox(width: 24, height: 16),
+                Flexible(
+                  fit: narrow ? FlexFit.loose : FlexFit.tight,
                   flex: 9,
                   child: Container(
                     padding: const EdgeInsets.all(20),
@@ -644,29 +728,31 @@ class _LibraryViewState extends State<LibraryView> {
                         ),
                         const SizedBox(height: 10),
                         Text(
-                          'Hesap: ${activeProfile?.displayName ?? 'Varsayılan'} — Save state dosyaları bu hesaba özel izole klasörde saklanır.',
+                          '${activeProfile?.displayName ?? 'Varsayılan'} • ${saves.length} hızlı kayıt',
                           style: const TextStyle(
                             fontSize: 12.5,
                             color: ExonColors.textSecondary,
                           ),
                         ),
                         const SizedBox(height: 14),
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.all(14),
-                          decoration: BoxDecoration(
-                            color: ExonColors.bg1,
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: ExonColors.line),
-                          ),
-                          child: const Text(
-                            'Oyun içindeyken Esc > Hızlı Kaydet (Slot 1) ile anlık kayıt alabilirsiniz.',
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              color: ExonColors.textMuted,
+                        for (final save in saves) _saveRow(save),
+                        if (saves.isEmpty)
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: ExonColors.bg1,
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(color: ExonColors.line),
+                            ),
+                            child: const Text(
+                              'Oyun içindeyken Esc > Hızlı Kaydet (Slot 1) ile anlık kayıt alabilirsiniz.',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: ExonColors.textMuted,
+                              ),
                             ),
                           ),
-                        ),
                       ],
                     ),
                   ),
@@ -727,7 +813,7 @@ class _LibDownloadStrip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 36, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: const BoxDecoration(
         color: ExonColors.bg1,
         border: Border(top: BorderSide(color: ExonColors.line)),
@@ -736,14 +822,17 @@ class _LibDownloadStrip extends StatelessWidget {
         children: <Widget>[
           const Icon(Icons.download, size: 16, color: ExonColors.warn),
           const SizedBox(width: 8),
-          Text(
+          Expanded(
+              child: Text(
             task.title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: const TextStyle(
               fontSize: 13,
               fontWeight: FontWeight.w600,
               color: ExonColors.textPrimary,
             ),
-          ),
+          )),
           const SizedBox(width: 16),
           Expanded(
             child: ConstrainedBox(
@@ -758,12 +847,14 @@ class _LibDownloadStrip extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 14),
-          Text(
-            '%${(task.progress * 100).round()} • ${task.speedMbPerSec.toStringAsFixed(1)} MB/sn',
-            style:
-                const TextStyle(fontSize: 12, color: ExonColors.textSecondary),
-          ),
-          const Spacer(),
+          if (MediaQuery.sizeOf(context).width > 1000)
+            Text(
+              task.status == DownloadStatus.failed
+                  ? 'Hata'
+                  : '%${(task.progress * 100).round()} • ${task.speedMbPerSec.toStringAsFixed(1)} MB/sn',
+              style: const TextStyle(
+                  fontSize: 12, color: ExonColors.textSecondary),
+            ),
           OutlinedButton(
             onPressed: onOpenDrawer,
             child: Text('Kuyruğu Aç ($queueCount)'),
