@@ -5,6 +5,7 @@ import 'package:archive/archive_io.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
+import 'package:xml/xml.dart';
 
 import '../models/game.dart';
 import '../models/platform_core.dart';
@@ -136,6 +137,31 @@ class ScanLogEntry {
 /// 2) Uyumlu JSON katalog URL'leri (`{"games": [...]}`)
 /// 3) Herhangi bir ROM indirme sitesi / HTML dizin listesi (`<a href="...nes|.sfc|.gba|.zip|...">`)
 class StoreCatalogService extends ChangeNotifier {
+  static const retroBrews = <String, ExonPlatform>{
+    'nes': ExonPlatform.nes,
+    'snes': ExonPlatform.snes,
+    'gbc': ExonPlatform.gba,
+    'gba': ExonPlatform.gba,
+    'md': ExonPlatform.genesis,
+    'atari2600': ExonPlatform.atari,
+    'c64': ExonPlatform.c64
+  };
+  static const libretro = <String, ExonPlatform>{
+    'Nintendo - Nintendo Entertainment System': ExonPlatform.nes,
+    'Nintendo - Super Nintendo Entertainment System': ExonPlatform.snes,
+    'Nintendo - GameBoy': ExonPlatform.gba,
+    'Nintendo - GameBoy Advance': ExonPlatform.gba,
+    'Sega - Mega Drive - Genesis': ExonPlatform.genesis,
+    'Sony - PlayStation': ExonPlatform.ps1,
+    'Sony - PlayStation Portable': ExonPlatform.psp,
+    'Atari - 2600': ExonPlatform.atari,
+    'Arcade': ExonPlatform.arcade
+  };
+  static String retroBrewsUrl(String repo) =>
+      'https://raw.githubusercontent.com/retrobrews/$repo-games/master/gamelist.xml';
+  static String libretroUrl(String folder) =>
+      Uri.https('buildbot.libretro.com', '/assets/cores/$folder/').toString();
+
   StoreCatalogService({
     StoragePaths? paths,
     http.Client? httpClient,
@@ -162,7 +188,7 @@ class StoreCatalogService extends ChangeNotifier {
 
   static const Map<String, String> _headers = <String, String>{
     'User-Agent':
-        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ExonCore/0.2.0 (ConsoleShell)',
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ExonCore/0.2.1 (ConsoleShell)',
     'Accept': '*/*',
   };
 
@@ -851,7 +877,10 @@ class StoreCatalogService extends ChangeNotifier {
               'Kaynak tarayıcı doğrulaması istiyor. Doğrudan dosya veya katalog bağlantısı ekleyin.');
         }
 
-        if (isArchiveDetails ||
+        if (bodyTrim.contains('<gameList>') && !isArchiveDetails) {
+          sourceKind = 'xml';
+          addedCount = _parseGameList(bodyTrim, uri, forcedPlatform);
+        } else if (isArchiveDetails ||
             bodyTrim.startsWith('{') ||
             bodyTrim.startsWith('[')) {
           final dynamic decoded = jsonDecode(body);
@@ -1030,6 +1059,45 @@ class StoreCatalogService extends ChangeNotifier {
     return const <String>[];
   }
 
+  int _parseGameList(String data, Uri uri, ExonPlatform? platform) {
+    final root = XmlDocument.parse(data).rootElement;
+    if (root.name.local != 'gameList') {
+      throw const FormatException('Geçersiz oyun listesi');
+    }
+    final entries = <Map<String, dynamic>>[];
+    for (final node in root.findElements('game')) {
+      String field(String name) =>
+          node.getElement(name)?.innerText.trim() ?? '';
+      final link = webUrl(uri, field('path'));
+      if (link == null) continue;
+      var name = fileForUrl(link);
+      if (name.toLowerCase().endsWith('.bin') &&
+          uri.host == 'raw.githubusercontent.com' &&
+          uri.path.startsWith('/retrobrews/')) {
+        if (platform == ExonPlatform.atari) name = p.setExtension(name, '.a26');
+        if (platform == ExonPlatform.gba) name = p.setExtension(name, '.gba');
+      }
+      final art = webUrl(uri, field('image'))?.toString();
+      final date = field('releasedate');
+      final title = field('name');
+      entries.add({
+        'url': link.toString(),
+        'fileName': name,
+        if (title.isNotEmpty) 'title': title,
+        if (date.length >= 4) 'year': int.tryParse(date.substring(0, 4)),
+        'genre': field('genre').isEmpty || field('genre').startsWith(title)
+            ? 'Homebrew'
+            : field('genre'),
+        'developer': field('developer'),
+        'description': field('desc'),
+        'coverUrl': art,
+        'heroUrl': art,
+        'tags': ['Homebrew', uri.host]
+      });
+    }
+    return _parseCustomJson(entries, platform, uri);
+  }
+
   int _parseCustomJson(
       List<dynamic> list, ExonPlatform? forcedPlatform, Uri base) {
     int added = 0;
@@ -1067,7 +1135,12 @@ class StoreCatalogService extends ChangeNotifier {
             canonicalTitleKey(prev.title) != canonicalTitleKey(title)) {
           continue;
         }
-        if (base.host == 'archive.org') continue;
+        if (base.host == 'archive.org' ||
+            base.host == 'buildbot.libretro.com' ||
+            (base.host == 'raw.githubusercontent.com' &&
+                base.path.startsWith('/retrobrews/'))) {
+          continue;
+        }
         id = prev.id;
         _games.removeAt(index);
       }
@@ -1124,6 +1197,18 @@ class StoreCatalogService extends ChangeNotifier {
       final name = fileForUrl(resolved);
       final plat = forcedPlatform ??
           detectPlatformSmart(name, contextUrl: resolved.toString());
+      if (plat == ExonPlatform.atari &&
+          resolved.host == 'buildbot.libretro.com' &&
+          name.endsWith('.bin')) {
+        added += _parseCustomJson([
+          {
+            'fileName': p.setExtension(name, '.a26'),
+            'url': resolved.toString(),
+            'developer': 'Libretro'
+          }
+        ], plat, baseUri);
+        continue;
+      }
       if (plat == null || !accepts(name, plat)) continue;
       added += _parseCustomJson([
         {
@@ -1145,8 +1230,9 @@ class StoreCatalogService extends ChangeNotifier {
   /// Archive.org uzerinde canli arama yapar ve eslesen koleksiyon/dosyalari kataloga ekler.
   Future<int> searchOnline(String text, {ExonPlatform? platform}) async {
     if (isScanning || text.trim().isEmpty) return 0;
-    final sources =
-        _sources.where((s) => s.kind == 'html' || s.kind == 'json').toList();
+    final sources = _sources
+        .where((s) => s.kind == 'html' || s.kind == 'json' || s.kind == 'xml')
+        .toList();
     int added = 0;
     for (final source in sources) {
       try {
@@ -1230,6 +1316,10 @@ class StoreCatalogService extends ChangeNotifier {
   }
 
   static String _friendlySourceName(Uri uri) {
+    if (uri.host == 'raw.githubusercontent.com' &&
+        uri.path.startsWith('/retrobrews/')) {
+      return 'RetroBrews • ${uri.pathSegments[1].split('-').first.toUpperCase()}';
+    }
     final List<String> segs =
         uri.pathSegments.where((String s) => s.isNotEmpty).toList();
     if (segs.isNotEmpty) {

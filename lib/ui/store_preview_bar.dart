@@ -140,6 +140,23 @@ class _StoreViewState extends State<StoreView> {
                       const SizedBox(width: 10),
                       if (compact)
                         IconButton(
+                            tooltip: 'Hazır kataloglar',
+                            onPressed: widget.catalogService.isScanning
+                                ? null
+                                : _pickCatalog,
+                            icon:
+                                const Icon(Icons.collections_bookmark_outlined))
+                      else
+                        OutlinedButton.icon(
+                            onPressed: widget.catalogService.isScanning
+                                ? null
+                                : _pickCatalog,
+                            icon: const Icon(
+                                Icons.collections_bookmark_outlined,
+                                size: 18),
+                            label: const Text('Hazır kataloglar')),
+                      if (compact)
+                        IconButton(
                             tooltip: 'Kaynaklar',
                             icon: const Icon(Icons.add_link),
                             onPressed: widget.onOpenSourcesSettings)
@@ -345,6 +362,65 @@ class _StoreViewState extends State<StoreView> {
         );
       },
     );
+  }
+
+  Future<void> _pickCatalog() async {
+    final selected = await showExonDialog<(String, ExonPlatform)>(
+        context: context,
+        builder: (ctx) {
+          Widget option(String label, String url, ExonPlatform platform) {
+            final known =
+                widget.catalogService.sources.any((s) => s.url == url);
+            return ListTile(
+                leading: Icon(known ? Icons.refresh : Icons.add_circle_outline,
+                    color: ExonColors.accentText),
+                title: Text(label),
+                trailing: Text(known ? 'Yenile' : 'Ekle'),
+                onTap: () => Navigator.pop(ctx, (url, platform)));
+          }
+
+          return AlertDialog(
+              backgroundColor: ExonColors.surface,
+              title: const Text('Hazır kataloglar'),
+              content: SizedBox(
+                  width: 480,
+                  child: ListView(shrinkWrap: true, children: [
+                    const Text(
+                        'Platform seçerek oyun listesini mağazaya ekle. Dosyalar yalnızca Yükle düğmesiyle indirilir.',
+                        style: TextStyle(
+                            fontSize: 13, color: ExonColors.textSecondary)),
+                    const SizedBox(height: 18),
+                    const Text('RETROBREWS',
+                        style: TextStyle(
+                            color: ExonColors.accentText,
+                            fontWeight: FontWeight.bold)),
+                    for (final e in StoreCatalogService.retroBrews.entries)
+                      option(
+                          e.key == 'gbc'
+                              ? 'Game Boy Color'
+                              : e.key == 'gba'
+                                  ? 'Game Boy Advance'
+                                  : PlatformCatalog.byPlatform(e.value).name,
+                          StoreCatalogService.retroBrewsUrl(e.key),
+                          e.value),
+                    const Divider(),
+                    const Text('LIBRETRO',
+                        style: TextStyle(
+                            color: ExonColors.accentText,
+                            fontWeight: FontWeight.bold)),
+                    for (final e in StoreCatalogService.libretro.entries)
+                      option(e.key, StoreCatalogService.libretroUrl(e.key),
+                          e.value)
+                  ])),
+              actions: [
+                TextButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    child: const Text('Kapat'))
+              ]);
+        });
+    if (selected != null && mounted) {
+      await _addUrl(selected.$1, selected.$2);
+    }
   }
 
   bool _isUrl(String value) =>

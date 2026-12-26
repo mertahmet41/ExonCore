@@ -180,6 +180,16 @@ void main() {
         await tester.pumpWidget(MaterialApp(
             theme: ExonTheme.build(), home: Scaffold(body: screen)));
         await tester.pumpAndSettle();
+        if (screen is StoreView) {
+          final button = find.byTooltip('Hazır kataloglar');
+          await tester.tap(button.evaluate().isEmpty
+              ? find.text('Hazır kataloglar')
+              : button);
+          await tester.pumpAndSettle();
+          expect(find.byType(AlertDialog), findsOneWidget);
+          await tester.tap(find.text('Kapat'));
+          await tester.pumpAndSettle();
+        }
         if (screen is StoreView && size.width == 1920) {
           expect(find.text('TÜR'), findsOneWidget);
           await tester.tap(find.text('Platform'));

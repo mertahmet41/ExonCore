@@ -123,7 +123,7 @@ class MediaMetadataService {
           'https://api.github.com/repos/libretro-thumbnails/$repo/git/trees/master?recursive=1',
         ),
         headers: const <String, String>{
-          'User-Agent': 'ExonCore/0.2.0 (MediaIndex)',
+          'User-Agent': 'ExonCore/0.2.1 (MediaIndex)',
           'Accept': 'application/vnd.github+json',
         },
       ).timeout(const Duration(seconds: 12));
@@ -344,6 +344,11 @@ class MediaMetadataService {
         !game.coverUrl!.contains('archive.org/services/img')) {
       localCover = await _downloadIfReachable(game.coverUrl!, coverFile);
     }
+    if (localCover != null &&
+        game.coverUrl != null &&
+        game.coverUrl == game.heroUrl) {
+      localHero = localCover;
+    }
     if (localHero == null && game.heroUrl != null) {
       localHero = await _downloadIfReachable(game.heroUrl!, heroFile);
     }
@@ -460,7 +465,7 @@ class MediaMetadataService {
       final http.Response res = await _http.get(
         Uri.parse(url),
         headers: const <String, String>{
-          'User-Agent': 'ExonCore/0.2.0 (MediaCache)',
+          'User-Agent': 'ExonCore/0.2.1 (MediaCache)',
         },
       ).timeout(const Duration(seconds: 8));
       if (res.statusCode >= 200 &&

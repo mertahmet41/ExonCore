@@ -20,6 +20,20 @@ void main() {
   tearDown(() async {
     await root.delete(recursive: true);
   });
+  test('RetroBrews resolves game and artwork relative to XML', () async {
+    final c = StoreCatalogService(
+        paths: paths,
+        httpClient: MockClient((_) async => http.Response(
+            '<gameList><game><path>./sample.bin</path><image>./cover.png</image><name>Demo</name></game><game><path>./thumb.png</path></game></gameList>',
+            200)));
+    final url = StoreCatalogService.retroBrewsUrl('gba');
+    expect(await c.importFromUrl(url, forcedPlatform: ExonPlatform.gba), 1);
+    final entry = c.allGames.single;
+    expect(entry.fileName, 'sample.gba');
+    expect(entry.coverUrl, Uri.parse(url).resolve('cover.png').toString());
+    expect(entry.title, 'Demo');
+  });
+
   test('Platform seçiliyken resimler ve katalog dosyaları oyun sayılmaz',
       () async {
     final client = MockClient((_) async => http.Response(
