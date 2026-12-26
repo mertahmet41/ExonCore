@@ -1,3 +1,4 @@
+import 'widgets/exon_motion.dart';
 import 'package:flutter/material.dart';
 import '../services/app_settings_service.dart';
 
@@ -557,14 +558,20 @@ class _GamePosterCardState extends State<_GamePosterCard> {
                             left: 8,
                             right: 8,
                             bottom: 8,
-                            child: LinearProgressIndicator(
-                              value: widget.downloadTask!.progress,
-                              minHeight: 4,
-                              backgroundColor: ExonColors.line,
-                              valueColor: const AlwaysStoppedAnimation<Color>(
-                                ExonColors.warn,
-                              ),
-                            ),
+                            child: DownloadStripes(
+                                progress: widget.downloadTask!.status ==
+                                        DownloadStatus.downloading
+                                    ? widget.downloadTask!.progress
+                                    : 0,
+                                child: LinearProgressIndicator(
+                                  value: widget.downloadTask!.progress,
+                                  minHeight: 4,
+                                  backgroundColor: ExonColors.line,
+                                  valueColor:
+                                      const AlwaysStoppedAnimation<Color>(
+                                    ExonColors.warn,
+                                  ),
+                                )),
                           ),
                       ],
                     ),

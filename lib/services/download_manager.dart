@@ -271,7 +271,7 @@ class DownloadManager extends ChangeNotifier {
       final http.Request req = http.Request('GET', Uri.parse(initial.url));
       req.headers[HttpHeaders.acceptEncodingHeader] = 'identity';
       req.headers[HttpHeaders.userAgentHeader] =
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ExonCore/0.2.1';
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ExonCore/0.2.2';
       if (existingBytes > 0) {
         req.headers[HttpHeaders.rangeHeader] = 'bytes=$existingBytes-';
       }

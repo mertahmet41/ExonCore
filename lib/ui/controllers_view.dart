@@ -1,3 +1,5 @@
+import 'widgets/controller_rings.dart';
+import 'widgets/exon_motion.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -554,34 +556,37 @@ class _ControllersViewState extends State<ControllersView> {
                                               ),
                                             ),
                                           ),
-                                          Container(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 8,
-                                              vertical: 3,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              color: ExonColors.bg1,
-                                              borderRadius:
-                                                  BorderRadius.circular(4),
-                                              border: Border.all(
-                                                color: assigning
-                                                    ? ExonColors.warn
-                                                    : ExonColors.line2,
-                                              ),
-                                            ),
-                                            child: Text(
-                                              assigning
-                                                  ? 'Tuş Bekleniyor...'
-                                                  : bound,
-                                              style: TextStyle(
-                                                fontFamily: 'monospace',
-                                                fontSize: 11.5,
-                                                color: assigning
-                                                    ? ExonColors.warn
-                                                    : ExonColors.accentText,
-                                              ),
-                                            ),
-                                          ),
+                                          _assignmentLabel(
+                                              assigning,
+                                              Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                  horizontal: 8,
+                                                  vertical: 3,
+                                                ),
+                                                decoration: BoxDecoration(
+                                                  color: ExonColors.bg1,
+                                                  borderRadius:
+                                                      BorderRadius.circular(4),
+                                                  border: Border.all(
+                                                    color: assigning
+                                                        ? ExonColors.warn
+                                                        : ExonColors.line2,
+                                                  ),
+                                                ),
+                                                child: Text(
+                                                  assigning
+                                                      ? 'Tuş Bekleniyor...'
+                                                      : bound,
+                                                  style: TextStyle(
+                                                    fontFamily: 'monospace',
+                                                    fontSize: 11.5,
+                                                    color: assigning
+                                                        ? ExonColors.warn
+                                                        : ExonColors.accentText,
+                                                  ),
+                                                ),
+                                              )),
                                         ],
                                       ),
                                     ),
@@ -690,6 +695,16 @@ class _ControllersViewState extends State<ControllersView> {
     );
   }
 
+  Widget _assignmentLabel(bool active, Widget text) {
+    if (!active) return text;
+    return ExonLoop(
+        duration: const Duration(seconds: 1),
+        child: text,
+        builder: (phase, child) => Opacity(
+            opacity: 1 - .65 * Curves.ease.transform(1 - (phase * 2 - 1).abs()),
+            child: child));
+  }
+
   Widget _diagram(ControllerSlot slot) {
     final hit = _assigningBtnId ?? _lastHitBtnId;
     if (slot.mode == ControllerLayoutMode.keyboardPc) {
@@ -706,13 +721,40 @@ class _ControllersViewState extends State<ControllersView> {
       ControllerLayoutMode.tvRemoteDpad => 'remote',
       _ => 'modern',
     };
-    return AnimatedSwitcher(
+    final diagram = AnimatedSwitcher(
         duration: const Duration(milliseconds: 120),
         child: SvgPicture.asset('assets/controllers/$name.svg',
             key: ValueKey((name, hit, _assigningBtnId)),
             colorMapper: hit == null
                 ? null
                 : _ButtonColor(hit, _assigningBtnId != null)));
+    final ring = controllerRings['$name/$_assigningBtnId'];
+    if (ring == null) return diagram;
+    final size = name == 'remote' ? const Size(240, 520) : const Size(640, 400);
+    final pivot =
+        Alignment(2 * ring.$1 / size.width - 1, 2 * ring.$2 / size.height - 1);
+    return Stack(clipBehavior: Clip.none, children: [
+      diagram,
+      Positioned.fill(
+          child: IgnorePointer(
+              child: FittedBox(
+                  child: SizedBox.fromSize(
+                      size: size,
+                      child: ExonLoop(
+                          key: ValueKey('$name/$_assigningBtnId'),
+                          duration: const Duration(milliseconds: 1100),
+                          child: SvgPicture.string(
+                              '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size.width} ${size.height}"><g fill="none" stroke="#3B82F6" stroke-width="3">${ring.$3}</g></svg>'),
+                          builder: (phase, child) {
+                            final t = Curves.easeOut.transform(phase);
+                            return Opacity(
+                                opacity: 1 - t,
+                                child: Transform.scale(
+                                    scale: 1 + .6 * t,
+                                    alignment: pivot,
+                                    child: child));
+                          })))))
+    ]);
   }
 
   Widget _modeSwitchBtn({

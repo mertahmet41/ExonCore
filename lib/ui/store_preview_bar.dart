@@ -1,3 +1,4 @@
+import 'widgets/exon_motion.dart';
 import 'package:flutter/material.dart';
 
 import '../models/download_task.dart';
@@ -769,14 +770,19 @@ class _StoreVitrinCardState extends State<_StoreVitrinCard> {
                                           color: ExonColors.textMuted))
                                 ])),
                           if (activeDl) ...<Widget>[
-                            LinearProgressIndicator(
-                              value: t.progress,
-                              minHeight: 3,
-                              backgroundColor: ExonColors.line,
-                              valueColor: const AlwaysStoppedAnimation<Color>(
-                                ExonColors.warn,
-                              ),
-                            ),
+                            DownloadStripes(
+                                progress: t.status == DownloadStatus.downloading
+                                    ? t.progress
+                                    : 0,
+                                child: LinearProgressIndicator(
+                                  value: t.progress,
+                                  minHeight: 3,
+                                  backgroundColor: ExonColors.line,
+                                  valueColor:
+                                      const AlwaysStoppedAnimation<Color>(
+                                    ExonColors.warn,
+                                  ),
+                                )),
                             const SizedBox(height: 8),
                           ],
                           FittedBox(

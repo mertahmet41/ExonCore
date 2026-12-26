@@ -188,7 +188,7 @@ class StoreCatalogService extends ChangeNotifier {
 
   static const Map<String, String> _headers = <String, String>{
     'User-Agent':
-        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ExonCore/0.2.1 (ConsoleShell)',
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ExonCore/0.2.2 (ConsoleShell)',
     'Accept': '*/*',
   };
 
@@ -1065,10 +1065,30 @@ class StoreCatalogService extends ChangeNotifier {
       throw const FormatException('Geçersiz oyun listesi');
     }
     final entries = <Map<String, dynamic>>[];
+    final repo = retroBrews.keys
+        .where((key) => retroBrewsUrl(key) == uri.toString())
+        .firstOrNull;
+    // Known differences between RetroBrews XML and the upstream file trees.
+    String resolveEntry(String value) {
+      if (repo == null) return value;
+      final name = value.replaceFirst(RegExp(r'^\.?/'), '');
+      if (repo == 'md') {
+        return name.replaceFirst(
+            'leovigildosmurcianconspiracy.', 'leomurconspiracy.');
+      }
+      if (repo == 'gba' && name == 'lemmings.gba') return '';
+      if (repo == 'c64' &&
+          const {'findthepussy.png', 'happyflappy.png', 'hektic2.png'}
+              .contains(name)) {
+        return '';
+      }
+      return name;
+    }
+
     for (final node in root.findElements('game')) {
       String field(String name) =>
           node.getElement(name)?.innerText.trim() ?? '';
-      final link = webUrl(uri, field('path'));
+      final link = webUrl(uri, resolveEntry(field('path')));
       if (link == null) continue;
       var name = fileForUrl(link);
       if (name.toLowerCase().endsWith('.bin') &&
@@ -1077,7 +1097,7 @@ class StoreCatalogService extends ChangeNotifier {
         if (platform == ExonPlatform.atari) name = p.setExtension(name, '.a26');
         if (platform == ExonPlatform.gba) name = p.setExtension(name, '.gba');
       }
-      final art = webUrl(uri, field('image'))?.toString();
+      final art = webUrl(uri, resolveEntry(field('image')))?.toString();
       final date = field('releasedate');
       final title = field('name');
       entries.add({

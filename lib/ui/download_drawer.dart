@@ -1,3 +1,4 @@
+import 'widgets/exon_motion.dart';
 import 'package:flutter/material.dart';
 
 import '../models/download_task.dart';
@@ -221,7 +222,9 @@ class DownloadDrawerSheet extends StatelessWidget {
               key: ValueKey(t.id),
               tween: Tween(end: t.progress),
               duration: const Duration(milliseconds: 250),
-              builder: (_, value, __) => LinearProgressIndicator(
+              builder: (_, value, __) => DownloadStripes(
+                  progress: t.status == DownloadStatus.downloading ? value : 0,
+                  child: LinearProgressIndicator(
                     value: t.totalBytes == 0 &&
                             t.status == DownloadStatus.downloading
                         ? null
@@ -235,7 +238,7 @@ class DownloadDrawerSheet extends StatelessWidget {
                               ? ExonColors.err
                               : ExonColors.warn,
                     ),
-                  )),
+                  ))),
           if (t.errorMessage != null) ...<Widget>[
             const SizedBox(height: 6),
             Text(

@@ -20,6 +20,29 @@ void main() {
   tearDown(() async {
     await root.delete(recursive: true);
   });
+  test(
+      'RetroBrews fixes stale Mega Drive file paths without changing custom XML',
+      () async {
+    final c = StoreCatalogService(
+        paths: paths,
+        httpClient: MockClient((_) async => http.Response(
+            '<gameList><game><path>/oldtowers.bin</path></game><game><path>./leovigildosmurcianconspiracy.bin</path><image>./leovigildosmurcianconspiracy.png</image></game></gameList>',
+            200)));
+    final url = StoreCatalogService.retroBrewsUrl('md');
+    expect(await c.importFromUrl(url, forcedPlatform: ExonPlatform.genesis), 2);
+    expect(c.allGames.first.downloadUrl,
+        Uri.parse(url).resolve('oldtowers.bin').toString());
+    expect(c.allGames.last.coverUrl,
+        Uri.parse(url).resolve('leomurconspiracy.png').toString());
+    final custom = StoreCatalogService(
+        httpClient: MockClient((_) async => http.Response(
+            '<gameList><game><path>/oldtowers.bin</path></game></gameList>',
+            200)));
+    await custom.importFromUrl('https://example.org/games/list.xml',
+        forcedPlatform: ExonPlatform.genesis);
+    expect(custom.allGames.single.downloadUrl,
+        'https://example.org/oldtowers.bin');
+  });
   test('RetroBrews resolves game and artwork relative to XML', () async {
     final c = StoreCatalogService(
         paths: paths,
