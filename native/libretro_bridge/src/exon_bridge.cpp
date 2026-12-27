@@ -507,7 +507,7 @@ EXON_API int32_t exon_load_game(const char* rom_path) {
   }
 
   if (g_api.set_controller_port_device) {
-    g_api.set_controller_port_device(0, 1); /* RETRO_DEVICE_JOYPAD */
+    for (unsigned port = 0; port < 2; ++port) g_api.set_controller_port_device(port, 1); /* RETRO_DEVICE_JOYPAD */
   }
 
   retro_system_av_info av{};

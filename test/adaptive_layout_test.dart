@@ -1,3 +1,4 @@
+import 'package:exoncore/models/controller_slot.dart';
 import 'package:exoncore/ui/app_shell.dart';
 import 'dart:io';
 import 'package:exoncore/ui/in_game_overlay.dart';
@@ -134,6 +135,7 @@ void main() {
             onLaunchGame: (_) {},
             onOpenDownloads: () {}),
         PlatformsView(
+            downloads: downloads,
             coreManager: cores,
             catalogService: catalog,
             onSelectPlatform: (_) {}),
@@ -190,7 +192,37 @@ void main() {
         await tester.pumpWidget(MaterialApp(
             theme: ExonTheme.build(), home: Scaffold(body: screen)));
         await tester.pumpAndSettle();
+        if (screen is ControllersView) {
+          expect(find.byKey(const ValueKey('device-picker')), findsOneWidget);
+          await tester.runAsync(() =>
+              controllers.setSlotMode('p1', ControllerLayoutMode.keyboardPc));
+          await tester.pumpAndSettle();
+          expect(find.byKey(const ValueKey('device-picker')), findsNothing);
+          await tester.runAsync(() => controllers.setSlotMode(
+              'p1', ControllerLayoutMode.modernGamepad));
+          await tester.pumpAndSettle();
+        }
+        if (screen is PlatformsView) {
+          await tester.tap(find.text('RomsGames'));
+          await tester.pumpAndSettle();
+          expect(find.text('105 platform'), findsOneWidget);
+          await tester.pageBack();
+          await tester.pumpAndSettle();
+        }
         if (screen is ControllersView && size.width == 1920) {
+          controllers.input.updateDevices(const [
+            (id: 'ds', name: 'Wireless Controller', remote: false),
+            (id: 'tv', name: 'TV', remote: true)
+          ]);
+          await tester.tap(find.text('Oyuncu 2').first);
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Cihaz seç').last);
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Oyun kolu • Wireless Controller').last);
+          await tester.pumpAndSettle();
+          expect(controllers.selectedDevice('p2'), 'ds');
+          expect(controllers.route((device: 'ds', button: 0, down: true))?.port,
+              1);
           await tester.tap(find.text('Sırayla Tümünü Ata'));
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 550));

@@ -18,7 +18,7 @@ import 'services/store_catalog_service.dart';
 import 'services/update_service.dart';
 import 'ui/app_shell.dart';
 
-const String kAppVersion = '0.2.3';
+const String kAppVersion = '0.2.4';
 const String kGithubOwner = String.fromEnvironment(
   'EXON_GH_OWNER',
   defaultValue: 'mertahmet41',
@@ -35,7 +35,8 @@ Future<void> main() async {
   final StoragePaths paths = await StoragePaths.initialize();
   final AppSettingsService settingsService = AppSettingsService(paths);
   final ProfileService profileService = ProfileService(paths);
-  final ControllerService controllerService = ControllerService(paths);
+  final ControllerService controllerService = ControllerService(paths)
+    ..startInput();
   final GameMacroService macroService = GameMacroService(paths);
 
   final OnboardingMachine onboardingMachine = OnboardingMachine(

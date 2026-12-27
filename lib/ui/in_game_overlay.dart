@@ -73,7 +73,16 @@ class InGameOverlay extends StatefulWidget {
 
 class _InGameOverlayState extends State<InGameOverlay> {
   final DateTime _startedAt = DateTime.now();
-  bool _quickMenuOpen = false;
+  bool _menuShown = false;
+  bool get _quickMenuOpen => _menuShown;
+  set _quickMenuOpen(bool open) {
+    _menuShown = open;
+    widget.controllerService.input.capture(!open && widget.launchError == null);
+    if (open) widget.ffiService.clearInputs();
+  }
+
+  StreamSubscription? _physical;
+  AppLifecycleListener? _lifecycle;
   double _touchOpacity = 0.65;
   Timer? _frameTimer;
   ui.Image? _frameImage;
@@ -93,6 +102,24 @@ class _InGameOverlayState extends State<InGameOverlay> {
   void initState() {
     super.initState();
     HardwareKeyboard.instance.addHandler(_handleHardwareKey);
+    if (widget.launchError == null) {
+      final input = widget.controllerService.input;
+      _physical = input.events.listen((e) {
+        if (!mounted || _quickMenuOpen) return;
+        final action = widget.controllerService.route(e);
+        if (action != null) {
+          widget.ffiService.setButton(
+              port: action.port, buttonId: action.button, pressed: e.down);
+        }
+      });
+      input.capture(true);
+      _lifecycle = AppLifecycleListener(
+          onInactive: () {
+            input.focus(false);
+            widget.ffiService.clearInputs();
+          },
+          onResume: () => input.focus(true));
+    }
     _refreshSlots();
     if (widget.launchError == null) {
       _frameTimer = Timer.periodic(const Duration(milliseconds: 16), (_) {
@@ -125,6 +152,10 @@ class _InGameOverlayState extends State<InGameOverlay> {
   @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_handleHardwareKey);
+    _lifecycle?.dispose();
+    _physical?.cancel();
+    widget.controllerService.input.capture(false);
+    widget.controllerService.input.focus(true);
     _frameTimer?.cancel();
     _frameImage?.dispose();
     super.dispose();
@@ -350,12 +381,14 @@ class _InGameOverlayState extends State<InGameOverlay> {
       LogicalKeyboardKey.gameButtonStart: 3,
       LogicalKeyboardKey.select: 0,
     };
+    final port = widget.controllerService.keyboardPort();
     final int? btnId =
-        widget.controllerService.resolveLibretroButton(0, lbl) ?? gamepad[key];
+        widget.controllerService.resolveLibretroButton(port, lbl) ??
+            gamepad[key];
     if (btnId != null) {
       final bool pressed = event is KeyDownEvent || event is KeyRepeatEvent;
       widget.ffiService.setButton(
-        port: 0,
+        port: port,
         buttonId: btnId,
         pressed: pressed,
       );

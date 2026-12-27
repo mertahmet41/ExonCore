@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'widgets/controller_rings.dart';
 import 'widgets/exon_motion.dart';
 import 'package:flutter/material.dart';
@@ -32,15 +33,45 @@ class _ControllersViewState extends State<ControllersView> {
   bool _liveTest = false;
   String? _lastHitBtnId;
   String? _lastHitKey;
+  StreamSubscription? _physical;
+  bool _capturing = false;
+  void _syncCapture() {
+    final needed = _assigningBtnId != null || _liveTest;
+    if (needed == _capturing) return;
+    _capturing = needed;
+    widget.controllerService.input.capture(needed);
+  }
 
   @override
   void initState() {
     super.initState();
     HardwareKeyboard.instance.addHandler(_handleHardwareKey);
+    final service = widget.controllerService;
+    _physical = service.input.events.listen((e) {
+      if (!mounted || !e.down) return;
+      final index = service.deviceSlot(e.device);
+      if (index == null) return;
+      final slot = service.slots[index];
+      if (slot.id != _selectedSlotId) return;
+      if (_assigningBtnId != null) {
+        _bind(slot, 'Pad ${e.button}');
+        return;
+      }
+      final action = service.route(e);
+      final def = ControllerService.buttonsForMode(slot.mode)
+          .where((b) => b.libretroId == action?.button)
+          .firstOrNull;
+      setState(() {
+        _lastHitBtnId = def?.id;
+        _lastHitKey = 'Pad ${e.button}';
+      });
+    });
   }
 
   @override
   void dispose() {
+    _physical?.cancel();
+    widget.controllerService.input.capture(false);
     HardwareKeyboard.instance.removeHandler(_handleHardwareKey);
     super.dispose();
   }
@@ -62,6 +93,74 @@ class _ControllersViewState extends State<ControllersView> {
     return event.logicalKey.debugName ?? 'Key';
   }
 
+  void _bind(ControllerSlot slot, String keyLabel) {
+    final String targetBtn = _assigningBtnId!;
+    setState(() {
+      final defs = ControllerService.buttonsForMode(slot.mode);
+      final next = defs.indexWhere((b) => b.id == targetBtn) + 1;
+      _assigningBtnId =
+          _sequential && next > 0 && next < defs.length ? defs[next].id : null;
+      if (_assigningBtnId == null) _sequential = false;
+      _lastHitBtnId = targetBtn;
+      _lastHitKey = keyLabel;
+    });
+    widget.controllerService.assignButton(
+      slotId: slot.id,
+      buttonId: targetBtn,
+      keyLabel: keyLabel,
+    );
+  }
+
+  Widget _devicePicker(ControllerSlot slot) {
+    final service = widget.controllerService;
+    final selected = service.selectedDevice(slot.id);
+    final devices = service.input.devices;
+    return Row(key: const ValueKey('device-picker'), children: [
+      Expanded(
+          child: DropdownButton<String>(
+              value: selected ?? '',
+              isExpanded: true,
+              menuMaxHeight: 320,
+              items: [
+                DropdownMenuItem(
+                    value: '',
+                    child: Text(
+                        slot.id == 'p1' ? 'Cihaz • Otomatik' : 'Cihaz seç')),
+                if (selected != null && !devices.any((d) => d.id == selected))
+                  DropdownMenuItem(
+                      value: selected,
+                      child: Text(service.deviceName(slot.id),
+                          overflow: TextOverflow.ellipsis)),
+                for (final d in devices)
+                  DropdownMenuItem(
+                      value: d.id,
+                      child: Text(
+                          '${d.remote ? "TV kumandası" : "Oyun kolu"} • ${d.name}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis)),
+              ],
+              onChanged: (value) {
+                setState(() {
+                  _liveTest = false;
+                  _assigningBtnId = null;
+                  _lastHitBtnId = null;
+                });
+                service.selectDevice(slot.id, value);
+              })),
+      IconButton(
+          tooltip: 'Cihazları yenile',
+          icon: const Icon(Icons.refresh),
+          onPressed: () async {
+            await service.input.refresh();
+            if (mounted && service.input.devices.isEmpty) {
+              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                  content: Text(
+                      'Cihaz bulunamadı. Oyun kolunu veya TV kumandasını sistem ayarlarından eşleştirin.')));
+            }
+          })
+    ]);
+  }
+
   bool _onKey(KeyEvent event, ControllerSlot slot) {
     final String keyLabel = _keyLabelFromEvent(event);
 
@@ -73,22 +172,7 @@ class _ControllersViewState extends State<ControllersView> {
         });
         return true;
       }
-      final String targetBtn = _assigningBtnId!;
-      setState(() {
-        final defs = ControllerService.buttonsForMode(slot.mode);
-        final next = defs.indexWhere((b) => b.id == targetBtn) + 1;
-        _assigningBtnId = _sequential && next > 0 && next < defs.length
-            ? defs[next].id
-            : null;
-        if (_assigningBtnId == null) _sequential = false;
-        _lastHitBtnId = targetBtn;
-        _lastHitKey = keyLabel;
-      });
-      widget.controllerService.assignButton(
-        slotId: slot.id,
-        buttonId: targetBtn,
-        keyLabel: keyLabel,
-      );
+      _bind(slot, keyLabel);
       return true;
     }
 
@@ -125,6 +209,7 @@ class _ControllersViewState extends State<ControllersView> {
         final List<ControlButtonDef> defs =
             ControllerService.buttonsForMode(slot.mode);
 
+        _syncCapture();
         if (MediaQuery.sizeOf(context).width < 1150) {
           return ListView(padding: const EdgeInsets.all(16), children: [
             DropdownButton<String>(
@@ -166,6 +251,8 @@ class _ControllersViewState extends State<ControllersView> {
                     });
                     widget.controllerService.setSlotMode(slot.id, mode);
                   }),
+            if (slot.mode != ControllerLayoutMode.keyboardPc)
+              _devicePicker(slot),
             SizedBox(height: 220, child: _diagram(slot)),
             for (final b in defs)
               ListTile(
@@ -264,7 +351,11 @@ class _ControllersViewState extends State<ControllersView> {
                               ),
                             ),
                             Text(
-                              slot.deviceLabel,
+                              slot.mode == ControllerLayoutMode.keyboardPc
+                                  ? 'Klavye'
+                                  : slot.kind == ControllerSlotKind.tvRemote
+                                      ? 'TV kumandası • Oyuncu ${slot.id.substring(1)}'
+                                      : 'Oyuncu girişi',
                               style: const TextStyle(
                                 fontSize: 12.5,
                                 color: ExonColors.textMuted,
@@ -343,7 +434,9 @@ class _ControllersViewState extends State<ControllersView> {
                           ),
                       ],
                     ),
-                    const SizedBox(height: 18),
+                    if (slot.mode != ControllerLayoutMode.keyboardPc)
+                      _devicePicker(slot),
+                    const SizedBox(height: 8),
                     Expanded(
                       child: Row(
                         children: <Widget>[
@@ -681,10 +774,10 @@ class _ControllersViewState extends State<ControllersView> {
                 ),
               ),
               ExonStatusPill(
-                label: s.status == ControllerSlotStatus.connected
+                label: widget.controllerService.connected(s)
                     ? 'Bağlı'
                     : 'Beklemede',
-                tone: s.status == ControllerSlotStatus.connected
+                tone: widget.controllerService.connected(s)
                     ? PillTone.ok
                     : PillTone.neutral,
               ),

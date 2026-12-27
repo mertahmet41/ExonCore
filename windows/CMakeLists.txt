@@ -108,3 +108,9 @@ install(DIRECTORY "${PROJECT_BUILD_DIR}/${FLUTTER_ASSET_DIR_NAME}"
 install(FILES "${AOT_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"
   CONFIGURATIONS Profile;Release
   COMPONENT Runtime)
+
+# SDL 3.4.22 x64: https://github.com/libsdl-org/SDL/releases/tag/release-3.4.22
+install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/third_party/sdl3/SDL3.dll"
+        DESTINATION "${INSTALL_BUNDLE_LIB_DIR}" COMPONENT Runtime)
+install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/third_party/sdl3/LICENSE.txt"
+        DESTINATION "${INSTALL_BUNDLE_LIB_DIR}" RENAME SDL3-LICENSE.txt COMPONENT Runtime)

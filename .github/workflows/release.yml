@@ -139,7 +139,7 @@ jobs:
         shell: pwsh
         run: |
           $dir = "build/windows/x64/runner/Release"
-          foreach ($file in "exoncore.exe","exon_bridge.dll","flutter_windows.dll","data/app.so") {
+          foreach ($file in "exoncore.exe","exon_bridge.dll","SDL3.dll","SDL3-LICENSE.txt","file_selector_windows_plugin.dll","url_launcher_windows_plugin.dll","flutter_windows.dll","data/app.so") {
             if (!(Test-Path "$dir/$file")) { throw "Missing $file" }
           }
           $app = Start-Process "$dir/exoncore.exe" -PassThru
@@ -174,9 +174,9 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           draft: true
-          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v0.2.3' }}
-          name: ExonCore ${{ github.ref_type == 'tag' && github.ref_name || 'v0.2.3' }}
-          body_path: docs/RELEASE_NOTES_v0.2.3.md
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v0.2.4' }}
+          name: ExonCore ${{ github.ref_type == 'tag' && github.ref_name || 'v0.2.4' }}
+          body_path: docs/RELEASE_NOTES_v0.2.4.md
           files: |
             dist/exoncore-windows-setup.exe
             dist/exoncore-mobile.apk

@@ -123,7 +123,7 @@ class MediaMetadataService {
           'https://api.github.com/repos/libretro-thumbnails/$repo/git/trees/master?recursive=1',
         ),
         headers: const <String, String>{
-          'User-Agent': 'ExonCore/0.2.3 (MediaIndex)',
+          'User-Agent': 'ExonCore/0.2.4 (MediaIndex)',
           'Accept': 'application/vnd.github+json',
         },
       ).timeout(const Duration(seconds: 12));
@@ -477,7 +477,7 @@ class MediaMetadataService {
       final http.Response res = await _http.get(
         Uri.parse(url),
         headers: const <String, String>{
-          'User-Agent': 'ExonCore/0.2.3 (MediaCache)',
+          'User-Agent': 'ExonCore/0.2.4 (MediaCache)',
         },
       ).timeout(const Duration(seconds: 8));
       if (res.statusCode >= 200 &&

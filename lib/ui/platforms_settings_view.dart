@@ -1,3 +1,4 @@
+import '../services/roms_games.dart';
 import 'package:flutter/material.dart';
 
 import '../config/build_target.dart';
@@ -11,6 +12,8 @@ import '../services/store_catalog_service.dart';
 import '../services/update_service.dart';
 import '../theme/exon_theme.dart';
 import 'widgets/exon_art.dart';
+import 'roms_games_view.dart';
+import '../services/download_manager.dart';
 
 /// Mockup Platformlar (.plat-grid) ile birebir 4 sutunlu gorsel platform kartlari.
 class PlatformsView extends StatefulWidget {
@@ -19,11 +22,13 @@ class PlatformsView extends StatefulWidget {
     required this.coreManager,
     required this.catalogService,
     required this.onSelectPlatform,
+    this.downloads,
   });
 
   final CoreManager coreManager;
   final StoreCatalogService catalogService;
   final ValueChanged<ExonPlatform> onSelectPlatform;
+  final DownloadManager? downloads;
 
   @override
   State<PlatformsView> createState() => _PlatformsViewState();
@@ -69,14 +74,23 @@ class _PlatformsViewState extends State<PlatformsView> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              const Text(
-                'Platformlar',
-                style: TextStyle(
-                  fontSize: 28,
-                  fontWeight: FontWeight.w800,
-                  color: ExonColors.textPrimary,
-                ),
-              ),
+              Row(children: [
+                const Expanded(
+                    child: FittedBox(
+                        alignment: Alignment.centerLeft,
+                        fit: BoxFit.scaleDown,
+                        child: Text('Platformlar',
+                            style: TextStyle(
+                                fontSize: 28,
+                                fontWeight: FontWeight.w800,
+                                color: ExonColors.textPrimary)))),
+                if (widget.downloads != null)
+                  OutlinedButton.icon(
+                      onPressed: () => RomsGamesView.open(
+                          context, widget.catalogService, widget.downloads!),
+                      icon: const Icon(Icons.public, size: 18),
+                      label: const Text('RomsGames'))
+              ]),
               const SizedBox(height: 6),
               Row(children: [
                 const Expanded(
@@ -103,8 +117,74 @@ class _PlatformsViewState extends State<PlatformsView> {
                     crossAxisSpacing: 18,
                     mainAxisExtent: cardWidth / 2 + 164,
                   ),
-                  itemCount: platforms.length,
+                  itemCount: platforms.length +
+                      (widget.downloads == null
+                          ? 0
+                          : RomsGames.packaged.length),
                   itemBuilder: (BuildContext context, int i) {
+                    if (i >= platforms.length) {
+                      final sys = RomsGames.packaged[i - platforms.length];
+                      return Material(
+                          color: ExonColors.surface,
+                          borderRadius: BorderRadius.circular(12),
+                          clipBehavior: Clip.antiAlias,
+                          child: InkWell(
+                              onTap: () => RomsGamesView.open(
+                                  context,
+                                  widget.catalogService,
+                                  widget.downloads!,
+                                  '',
+                                  sys),
+                              child: Padding(
+                                  padding: const EdgeInsets.all(16),
+                                  child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        const Text('ROMSGAMES',
+                                            style: TextStyle(
+                                                letterSpacing: 2,
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.bold,
+                                                color: ExonColors.accentText)),
+                                        Expanded(
+                                            child: Center(
+                                                child: Icon(
+                                                    sys.platform == null
+                                                        ? Icons.public
+                                                        : Icons
+                                                            .sports_esports_outlined,
+                                                    size: 54,
+                                                    color: ExonColors
+                                                        .textSecondary))),
+                                        Text(sys.name,
+                                            maxLines: 2,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                                fontSize: 18,
+                                                fontWeight: FontWeight.bold)),
+                                        const SizedBox(height: 6),
+                                        Text(
+                                            sys.platform == null
+                                                ? 'Yalnızca katalog'
+                                                : 'Katalog • Dosya eklenebilir',
+                                            style: const TextStyle(
+                                                fontSize: 12,
+                                                color:
+                                                    ExonColors.textSecondary)),
+                                        const SizedBox(height: 10),
+                                        const Row(children: [
+                                          Text('Oyunları göster',
+                                              style: TextStyle(
+                                                  fontSize: 13,
+                                                  color:
+                                                      ExonColors.accentText)),
+                                          Icon(Icons.chevron_right,
+                                              size: 18,
+                                              color: ExonColors.accentText)
+                                        ])
+                                      ]))));
+                    }
                     final PlatformSpec spec = platforms[i];
                     final int count = all
                         .where((GameEntry g) => g.platform == spec.platform)

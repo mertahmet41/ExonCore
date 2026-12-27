@@ -672,7 +672,7 @@ class _ExonAppShellState extends State<ExonAppShell> {
             animation: widget.controllerService,
             builder: (BuildContext _, Widget? __) {
               final int conn = widget.controllerService.slots
-                  .where((s) => s.status.name == 'connected')
+                  .where(widget.controllerService.connected)
                   .length;
               return InkWell(
                 onTap: () => setState(() => _tabIndex = 4),
@@ -957,6 +957,7 @@ class _ExonAppShellState extends State<ExonAppShell> {
         );
       case 3:
         return PlatformsView(
+          downloads: widget.downloadManager,
           coreManager: widget.coreManager,
           catalogService: widget.catalogService,
           onSelectPlatform: (ExonPlatform p) {

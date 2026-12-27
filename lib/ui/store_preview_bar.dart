@@ -1,3 +1,4 @@
+import 'roms_games_view.dart';
 import 'widgets/exon_motion.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -143,6 +144,16 @@ class _StoreViewState extends State<StoreView> {
                                   : 'Çevrimiçi Ara'),
                         ),
                       const SizedBox(width: 10),
+                      if (compact || MediaQuery.sizeOf(context).width < 1150)
+                        IconButton(
+                            tooltip: 'RomsGames',
+                            onPressed: _romsGames,
+                            icon: const Icon(Icons.public))
+                      else
+                        OutlinedButton.icon(
+                            onPressed: _romsGames,
+                            icon: const Icon(Icons.public, size: 18),
+                            label: const Text('RomsGames')),
                       if (compact)
                         IconButton(
                             tooltip: 'Hazır kataloglar',
@@ -369,6 +380,12 @@ class _StoreViewState extends State<StoreView> {
     );
   }
 
+  void _romsGames() {
+    final text = _searchCtrl.text.trim();
+    RomsGamesView.open(context, widget.catalogService, widget.downloadManager,
+        _isUrl(text) ? '' : text);
+  }
+
   Future<void> _pickCatalog() async {
     final selected = await showExonDialog<(String, ExonPlatform)>(
         context: context,
@@ -516,6 +533,9 @@ class _StoreViewState extends State<StoreView> {
                   TextButton(
                       onPressed: () => Navigator.pop(ctx),
                       child: const Text('Kapat')),
+                  TextButton(
+                      onPressed: () => Navigator.pop(ctx, 'romsgames'),
+                      child: const Text('RomsGames’te ara')),
                   if (error != null)
                     TextButton(
                         onPressed: () => Navigator.pop(ctx, ''),
@@ -550,6 +570,11 @@ class _StoreViewState extends State<StoreView> {
         final source =
             await _chooseSource(g, g.hasBrokenSource ? null : dl?.errorMessage);
         if (source == null || !mounted) return;
+        if (source == 'romsgames') {
+          await RomsGamesView.open(
+              context, widget.catalogService, widget.downloadManager, g.title);
+          return;
+        }
         if (source.isNotEmpty) {
           g = await widget.catalogService.replaceGameLink(g, source);
         }

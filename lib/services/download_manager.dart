@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:archive/archive_io.dart';
+import 'package:file_selector/file_selector.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -266,7 +267,7 @@ class DownloadManager extends ChangeNotifier {
       final request = http.Request('GET', url);
       request.headers[HttpHeaders.acceptEncodingHeader] = 'identity';
       request.headers[HttpHeaders.userAgentHeader] =
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ExonCore/0.2.3';
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ExonCore/0.2.4';
       if (offset > 0) {
         request.headers[HttpHeaders.rangeHeader] = 'bytes=$offset-';
       }
@@ -591,6 +592,70 @@ class DownloadManager extends ChangeNotifier {
       return expectedTarget.path;
     } finally {
       await input.close();
+    }
+  }
+
+  /// Inspect the selected file in isolation. Never overwrite an installed game.
+  Future<String> importPicked(XFile picked, ExonPlatform platform) async {
+    final name = picked.name;
+    if (!StoreCatalogService.accepts(name, platform) ||
+        name.toLowerCase().endsWith('.cue')) {
+      throw const FormatException(
+          'Bu sistem için uygun bir oyun dosyası seçin. CUE ve BIN dosyalarını birlikte ZIP olarak ekleyin.');
+    }
+    final dir = await _paths.tempDownloadsRoot.createTemp('import_');
+    try {
+      final scratch = await StoragePaths.initialize(customRoot: dir);
+      final staged = File(p.join(dir.path, 'picked.part'));
+      await picked.openRead().cast<List<int>>().pipe(staged.openWrite());
+      if (await staged.length() == 0 || await _isWebPage(staged)) {
+        throw const FormatException('Geçerli bir oyun dosyası seçin.');
+      }
+      final destDir = _paths.romsDirFor(platform);
+      await destDir.create(recursive: true);
+      String installed = name;
+      final files = <File>[];
+      if (name.toLowerCase().endsWith('.zip')) {
+        final temp = DownloadManager(paths: scratch);
+        late final _ZipInspectionResult result;
+        try {
+          result = await temp._inspectAndPlaceRomZip(staged,
+              File(p.join(scratch.romsDirFor(platform).path, name)), platform);
+        } finally {
+          temp._http.close();
+          temp.dispose();
+        }
+        if (result.resolvedPlatform != platform) {
+          throw const FormatException(
+              'ZIP içindeki oyun bu platformla eşleşmiyor.');
+        }
+        installed = p.basename(result.resolvedPath);
+        await for (final f in scratch.romsDirFor(platform).list()) {
+          if (f is File) files.add(f);
+        }
+      } else {
+        files.add(await staged
+            .rename(p.join(scratch.romsDirFor(platform).path, name)));
+      }
+      for (final f in files) {
+        final base = p.basename(f.path);
+        if (File(p.join(destDir.path, base)).existsSync()) {
+          throw FormatException('Dosya zaten mevcut: $base');
+        }
+        if (base.toLowerCase().endsWith('.nes')) {
+          final head = await f.openRead(0, 4).expand((bytes) => bytes).toList();
+          if (!listEquals(head, [78, 69, 83, 26]) &&
+              !listEquals(head, [85, 78, 73, 70])) {
+            throw const FormatException('NES dosyası tanınmadı.');
+          }
+        }
+      }
+      for (final f in files) {
+        await f.rename(p.join(destDir.path, p.basename(f.path)));
+      }
+      return p.join(destDir.path, installed);
+    } finally {
+      if (await dir.exists()) await dir.delete(recursive: true);
     }
   }
 

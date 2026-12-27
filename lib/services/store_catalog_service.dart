@@ -10,6 +10,7 @@ import 'package:xml/xml.dart';
 import '../models/game.dart';
 import '../models/platform_core.dart';
 import 'game_title_resolver.dart';
+import 'roms_games.dart';
 import 'storage_paths.dart';
 
 enum StoreSortBy {
@@ -188,7 +189,7 @@ class StoreCatalogService extends ChangeNotifier {
 
   static const Map<String, String> _headers = <String, String>{
     'User-Agent':
-        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ExonCore/0.2.3 (ConsoleShell)',
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ExonCore/0.2.4 (ConsoleShell)',
     'Accept': '*/*',
   };
 
@@ -715,6 +716,51 @@ class StoreCatalogService extends ChangeNotifier {
   void resetFilters() {
     _query = const StoreQuery();
     notifyListeners();
+  }
+
+  Future<void> registerPicked(String path, WebGame game) async {
+    final system = game.system.platform!;
+    final file = File(path);
+    if (_paths == null ||
+        p.dirname(path) != _paths.romsDirFor(system).path ||
+        !await file.exists()) {
+      throw const FormatException('Dosya kaydedilemedi.');
+    }
+    final name = p.basename(path);
+    final key = canonicalTitleKey(cleanRomTitle(name));
+    final idx = _games.indexWhere((g) =>
+        g.platform == system &&
+        !g.isInstalled &&
+        (canonicalTitleKey(g.title) == key ||
+            canonicalTitleKey(g.title) == canonicalTitleKey(game.title)));
+    final prior = idx < 0 ? null : _games[idx];
+    final id = prior?.id ??
+        _buildGameId(PlatformCatalog.byPlatform(system).dirName, game.title);
+    final entry = GameEntry(
+        id: prior == null && _games.any((g) => g.id == id)
+            ? '${id}_${DateTime.now().millisecondsSinceEpoch}'
+            : id,
+        title: prior?.title ?? game.title,
+        platform: system,
+        genre: prior?.genre ?? 'Klasik',
+        year: prior?.year ?? _extractYear(game.title) ?? 1990,
+        sizeBytes: await file.length(),
+        fileName: name,
+        originalDescription: prior?.originalDescription ?? game.system.name,
+        developer: prior?.developer ?? 'RomsGames',
+        tags: [game.system.name, 'RomsGames'],
+        isInstalled: true,
+        localRomPath: path,
+        coverUrl: game.cover?.toString(),
+        media: prior?.media ?? const GameMediaCache());
+    if (idx < 0) {
+      _games.add(entry);
+    } else {
+      _games[idx] = entry;
+    }
+    await _persist();
+    notifyListeners();
+    artworkFor(entry);
   }
 
   Future<void> updateGameMedia(String id, GameMediaCache media) async {

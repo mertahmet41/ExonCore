@@ -1,7 +1,7 @@
 name: exoncore
 description: ExonCore — Cok Platformlu (Android, Android TV, Windows) Native Konsol Kabugu ve Moduler Libretro Emulasyon Platformu
 publish_to: 'none'
-version: 0.2.3+14
+version: 0.2.4+15
 
 environment:
   sdk: '>=3.4.0 <4.0.0'
@@ -18,6 +18,9 @@ dependencies:
   path_provider: ^2.1.4
   archive: ^3.6.1
   xml: ^6.6.1
+  url_launcher: 6.3.1
+  file_selector: 1.0.3
+  html: 0.15.5
 
 dev_dependencies:
   flutter_test:
