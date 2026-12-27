@@ -58,7 +58,6 @@ class RomsFeed extends ChangeNotifier {
         for (final compatible in [true, false]) {
           for (final s in pool) {
             if ((s.platform != null) == compatible &&
-                (!q.onlyDownloadable || compatible) &&
                 (q.platform == null || s.platform == q.platform)) {
               _pages.add((system: s, page: 1));
             }
@@ -104,7 +103,6 @@ class RomsFeed extends ChangeNotifier {
               game.system.platform != _query.platform) {
             continue;
           }
-          if (_query.onlyDownloadable && game.system.platform == null) continue;
           if (!_seen.add(game.page.path)) continue;
           items.add(game);
           added++;

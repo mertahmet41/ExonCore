@@ -1,3 +1,4 @@
+import 'saved_archives.dart';
 import '../models/game.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -9,10 +10,37 @@ import '../services/roms_games.dart';
 import '../services/store_catalog_service.dart';
 import '../theme/exon_theme.dart';
 
+GameEntry? installedWebGame(WebGame game, StoreCatalogService catalog) =>
+    catalog.allGames
+        .where((g) =>
+            g.isInstalled &&
+            g.platform == game.system.platform &&
+            (g.tags.contains(game.page.path) ||
+                (!g.tags.contains('RomsGames') && g.title == game.title)))
+        .firstOrNull;
+
+String webAction(
+    WebGame game, DownloadManager manager, StoreCatalogService catalog) {
+  final t = manager.taskById(DownloadManager.webId(game));
+  if (t != null &&
+      t.status != DownloadStatus.completed &&
+      t.status != DownloadStatus.failed) {
+    if (t.status == DownloadStatus.paused ||
+        t.status == DownloadStatus.waitingNetwork) {
+      return 'Devam et';
+    }
+    return 'İndiriliyor • %${(t.progress * 100).round()}';
+  }
+  if (installedWebGame(game, catalog) != null) return 'Oyna';
+  if (manager.savedArchive(game) != null) return 'Arşivde';
+  if (t?.status == DownloadStatus.failed) return 'Yeniden dene';
+  return game.system.platform == null ? 'Arşive indir' : 'İndir';
+}
+
 Future<void> downloadWebGame(BuildContext context, WebGame game,
     DownloadManager manager, StoreCatalogService catalog,
     {VoidCallback? showDownloads,
-    ValueChanged<GameEntry>? onInstalled,
+    ValueChanged<GameEntry>? onPlay,
     Future<Uri?> Function()? requestDelivery}) async {
   final messenger = ScaffoldMessenger.of(context);
   void info(String message) {
@@ -21,9 +49,9 @@ Future<void> downloadWebGame(BuildContext context, WebGame game,
     }
   }
 
-  if (game.system.platform == null) {
-    info(
-        'Bu platform için ExonCore çekirdeği yok. Yalnızca katalogda görüntülenebilir.');
+  final saved = manager.savedArchive(game);
+  if (saved != null) {
+    await showArchiveActions(context, manager, saved);
     return;
   }
   final id = DownloadManager.webId(game);
@@ -38,16 +66,10 @@ Future<void> downloadWebGame(BuildContext context, WebGame game,
     showDownloads?.call();
     return;
   }
-  final installed = catalog.allGames
-      .where((g) =>
-          g.isInstalled &&
-          g.platform == game.system.platform &&
-          (g.tags.contains(game.page.path) ||
-              (!g.tags.contains('RomsGames') && g.title == game.title)))
-      .firstOrNull;
+  final installed = installedWebGame(game, catalog);
   if (installed != null) {
-    if (onInstalled != null) {
-      onInstalled(installed);
+    if (onPlay != null) {
+      onPlay(installed);
     } else {
       info('Bu oyun kütüphanende yüklü.');
     }
@@ -64,20 +86,9 @@ Future<void> downloadWebGame(BuildContext context, WebGame game,
     final path = await manager.waitForCompletion(id);
     final task = manager.taskById(id);
     if (path != null) {
-      final entry = catalog.allGames
-          .where((g) =>
-              g.isInstalled &&
-              g.localRomPath == path &&
-              g.tags.contains(game.page.path))
-          .firstOrNull;
-      if (entry != null &&
-          onInstalled != null &&
-          context.mounted &&
-          ModalRoute.of(context)?.isCurrent == true) {
-        onInstalled(entry);
-      } else {
-        info('${game.title} kütüphaneye kuruldu.');
-      }
+      info(task?.type == DownloadItemType.archive
+          ? '${game.title} arşive kaydedildi.'
+          : '${game.title} kütüphaneye kuruldu.');
     } else if (task?.status == DownloadStatus.failed) {
       info(task?.errorMessage ?? 'İndirme başarısız.');
     }
@@ -217,12 +228,23 @@ class _SiteDownloadState extends State<_SiteDownload> {
                 setState(() {
                   started = true;
                   message =
-                      'Site doğrulama isterse burada tamamla. İndirme ve kurulum otomatik başlayacak.';
+                      'Site doğrulama isterse burada tamamla. İndirme otomatik başlayacak.';
                 });
                 // Trigger only the ordinary, visible Save Game control. The site owns verification and the countdown.
-                await controller.evaluateJavascript(
-                    source:
-                        "document.querySelector('button[data-media-id]')?.click();");
+                try {
+                  final clicked = await controller.evaluateJavascript(
+                      source:
+                          "(() => {const b = document.querySelector('button[data-media-id]'); if(!b || b.disabled) return false; b.click(); return true;})()");
+                  if (mounted && !finished && clicked != true) {
+                    setState(() => message =
+                        'Otomatik indirme başlatılamadı. Sayfadaki indirme düğmesini kullanabilirsin.');
+                  }
+                } catch (_) {
+                  if (mounted && !finished) {
+                    setState(() =>
+                        message = 'İndirmeyi bu sayfadan başlatabilirsin.');
+                  }
+                }
               },
             ))
         ])));

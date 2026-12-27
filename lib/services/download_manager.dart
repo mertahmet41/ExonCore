@@ -54,11 +54,108 @@ class DownloadManager extends ChangeNotifier {
   static String webId(WebGame game) =>
       'rg_${sha256.convert(utf8.encode(game.page.path)).toString().substring(0, 24)}';
 
+  Directory _archiveDir(WebGame game) => Directory(
+      p.join(_paths.rootDir.path, 'downloads', game.system.slug, webId(game)));
+
+  File? savedArchive(WebGame game) {
+    if (!RegExp(r'^[a-z0-9-]+$').hasMatch(game.system.slug)) {
+      return null;
+    }
+    final dir = _archiveDir(game);
+    if (!dir.existsSync()) return null;
+    return dir
+        .listSync(followLinks: false)
+        .whereType<File>()
+        .where((f) => RomsGames.archiveFormats
+            .contains(p.extension(f.path).toLowerCase().replaceFirst('.', '')))
+        .firstOrNull;
+  }
+
+  Directory get _downloads =>
+      Directory(p.join(_paths.rootDir.path, 'downloads'));
+  Future<List<File>> archives() async {
+    if (!await _downloads.exists()) return [];
+    final files = <File>[];
+    await for (final entity
+        in _downloads.list(recursive: true, followLinks: false)) {
+      if (entity is File && _isArchive(entity)) files.add(entity);
+    }
+    files.sort((a, b) => p.basename(a.path).compareTo(p.basename(b.path)));
+    return files;
+  }
+
+  bool _isArchive(File file) {
+    final parts = p.split(p.relative(file.path, from: _downloads.path));
+    return parts.length == 3 &&
+        RegExp(r'^[a-z0-9-]+$').hasMatch(parts.first) &&
+        RegExp(r'^rg_[0-9a-f]{24}$').hasMatch(parts[1]) &&
+        RomsGames.archiveFormats.contains(
+            p.extension(file.path).toLowerCase().replaceFirst('.', ''));
+  }
+
+  Future<void> removeArchive(File file) async {
+    if (!_isArchive(file) ||
+        !p.isWithin(await _downloads.resolveSymbolicLinks(),
+            await file.resolveSymbolicLinks())) {
+      throw const FormatException('Geçersiz arşiv yolu.');
+    }
+    await file.delete();
+    await cancel(p.basename(file.parent.path));
+  }
+
+  Future<void> _saveArchive(File part, File target) async {
+    final head = await part.openRead(0, 8).expand((b) => b).toList();
+    if (head.length < 8 ||
+        head[0] == 77 && head[1] == 90 ||
+        listEquals(head.take(4).toList(), [127, 69, 76, 70])) {
+      throw const FormatException('Geçersiz oyun arşivi.');
+    }
+    final ext = p.extension(target.path).toLowerCase();
+    if (ext == '.7z' &&
+            !listEquals(head.take(6).toList(), [55, 122, 188, 175, 39, 28]) ||
+        ext == '.rar' &&
+            !listEquals(head.take(4).toList(), [82, 97, 114, 33])) {
+      throw const FormatException('Arşiv biçimi doğrulanamadı.');
+    }
+    if (ext == '.zip') {
+      final input = InputFileStream(part.path);
+      try {
+        final files = ZipDecoder()
+            .decodeBuffer(input)
+            .files
+            .where((f) => f.isFile && f.size > 0);
+        if (files.isEmpty ||
+            files.any((f) => const {
+                  '.exe',
+                  '.dll',
+                  '.msi',
+                  '.apk',
+                  '.bat',
+                  '.cmd',
+                  '.scr',
+                  '.lnk',
+                  '.ps1',
+                  '.vbs',
+                  '.html',
+                  '.htm'
+                }.contains(p.extension(f.name).toLowerCase()))) {
+          throw const FormatException('Arşiv uygun bir oyun paketi değil.');
+        }
+      } finally {
+        await input.close();
+      }
+    }
+    if (await target.exists()) {
+      throw const FormatException('Dosya zaten arşivde.');
+    }
+    await part.rename(target.path);
+  }
+
   Future<DownloadTask> enqueueWeb(
       WebGame game, Uri url, StoreCatalogService catalog) async {
-    final platform = game.system.platform;
-    if (platform == null ||
-        !RomsGames.delivery(url) ||
+    final system = game.system.platform;
+    if (!RomsGames.delivery(url) ||
+        !RegExp(r'^[a-z0-9-]+$').hasMatch(game.system.slug) ||
         game.page.host != RomsGames.host) {
       throw const FormatException(
           'Uygun bir oyun dosyası bağlantısı alınamadı.');
@@ -71,8 +168,13 @@ class DownloadManager extends ChangeNotifier {
       return old;
     }
     final name = url.queryParameters['attach'] ?? url.pathSegments.last;
+    final platform = system != null && StoreCatalogService.accepts(name, system)
+        ? system
+        : null;
     if (!StoreCatalogService.validName(name) ||
-        !StoreCatalogService.accepts(name, platform)) {
+        (platform == null &&
+            !RomsGames.archiveFormats.contains(
+                p.extension(name).toLowerCase().replaceFirst('.', '')))) {
       throw FormatException(
           'Bu sistemde desteklenmeyen dosya biçimi: ${p.extension(name)}');
     }
@@ -93,11 +195,14 @@ class DownloadManager extends ChangeNotifier {
             : null;
     final task = DownloadTask(
         id: id,
-        type: DownloadItemType.rom,
+        type:
+            platform == null ? DownloadItemType.archive : DownloadItemType.rom,
         title: game.title,
         platform: platform,
         url: url.toString(),
-        targetPath: p.join(_paths.romsDirFor(platform).path, romset ?? name));
+        targetPath: platform == null
+            ? p.join(_archiveDir(game).path, name)
+            : p.join(_paths.romsDirFor(platform).path, romset ?? name));
     _queue.add(task);
     notifyListeners();
     _pump();
@@ -324,7 +429,7 @@ class DownloadManager extends ChangeNotifier {
       final request = http.Request('GET', url);
       request.headers[HttpHeaders.acceptEncodingHeader] = 'identity';
       request.headers[HttpHeaders.userAgentHeader] =
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ExonCore/0.2.8';
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ExonCore/0.2.9';
       if (_webJobs.containsKey(task.id) && RomsGames.delivery(url)) {
         request.headers[HttpHeaders.refererHeader] =
             'https://${RomsGames.host}/';
@@ -527,13 +632,16 @@ class DownloadManager extends ChangeNotifier {
       final File target = File(initial.targetPath);
       await target.parent.create(recursive: true);
       String resolvedPath = target.path;
-      ExonPlatform resolvedPlatform = initial.platform;
+      ExonPlatform? resolvedPlatform = initial.platform;
 
       final web = _webJobs[initial.id];
-      if (web != null) {
+      if (initial.type == DownloadItemType.archive) {
+        await _saveArchive(part, target);
+        _webJobs.remove(initial.id);
+      } else if (web != null) {
         _updateTask(
             initial.id, (t) => t.copyWith(status: DownloadStatus.extracting));
-        resolvedPath = await importPicked(XFile(part.path), initial.platform,
+        resolvedPath = await importPicked(XFile(part.path), initial.platform!,
             providedName: p.basename(initial.targetPath));
         await web.catalog.registerPicked(resolvedPath, web.game);
         if (await part.exists()) await part.delete();
@@ -558,7 +666,7 @@ class DownloadManager extends ChangeNotifier {
           (DownloadTask t) => t.copyWith(status: DownloadStatus.extracting),
         );
         final _ZipInspectionResult inspected =
-            await _inspectAndPlaceRomZip(part, target, initial.platform);
+            await _inspectAndPlaceRomZip(part, target, initial.platform!);
         resolvedPath = inspected.resolvedPath;
         resolvedPlatform = inspected.resolvedPlatform;
       } else {
@@ -583,7 +691,7 @@ class DownloadManager extends ChangeNotifier {
         debugPrint('İndirme bilgisi temizlenemedi: $error');
       }
       final DownloadTask? finished = taskById(initial.id);
-      if (finished != null) {
+      if (finished != null && resolvedPlatform != null) {
         onTaskCompleted?.call(finished, resolvedPath, resolvedPlatform);
       }
       _completeWaiters(initial.id, resolvedPath);

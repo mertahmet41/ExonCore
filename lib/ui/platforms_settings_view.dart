@@ -174,8 +174,8 @@ class _PlatformsViewState extends State<PlatformsView> {
                                         const SizedBox(height: 6),
                                         Text(
                                             sys.platform == null
-                                                ? 'Yalnızca katalog'
-                                                : 'İndir ve oyna',
+                                                ? 'Arşive indir'
+                                                : 'İndir ve kur',
                                             style: const TextStyle(
                                                 fontSize: 12,
                                                 color:

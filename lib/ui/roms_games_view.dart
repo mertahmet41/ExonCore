@@ -53,6 +53,8 @@ class _RomsGamesState extends State<RomsGamesView> {
   @override
   void initState() {
     super.initState();
+    widget.downloads.addListener(_updated);
+    widget.catalog.addListener(_updated);
     if (widget.initial != null) {
       _system = widget.initial;
       _fetch(1);
@@ -64,8 +66,14 @@ class _RomsGamesState extends State<RomsGamesView> {
     }
   }
 
+  void _updated() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void dispose() {
+    widget.downloads.removeListener(_updated);
+    widget.catalog.removeListener(_updated);
     _text.dispose();
     _scroll.dispose();
     super.dispose();
@@ -246,7 +254,7 @@ class _RomsGamesState extends State<RomsGamesView> {
                                                           game,
                                                           widget.downloads,
                                                           widget.catalog,
-                                                          onInstalled:
+                                                          onPlay:
                                                               widget.onLaunch ==
                                                                       null
                                                                   ? null
@@ -321,13 +329,14 @@ class _RomsGamesState extends State<RomsGamesView> {
                                                               const SizedBox(
                                                                   height: 5),
                                                               Text(
-                                                                  system.platform ==
-                                                                          null
-                                                                      ? 'Yalnızca katalog'
-                                                                      : game ==
-                                                                              null
-                                                                          ? 'Oyunları göster'
-                                                                          : 'İndir ve oyna',
+                                                                  game == null
+                                                                      ? 'Oyunları göster'
+                                                                      : webAction(
+                                                                          game,
+                                                                          widget
+                                                                              .downloads,
+                                                                          widget
+                                                                              .catalog),
                                                                   maxLines: 1,
                                                                   overflow:
                                                                       TextOverflow

@@ -2,6 +2,7 @@ import 'platform_core.dart';
 
 enum DownloadItemType {
   rom,
+  archive,
   core,
 }
 
@@ -36,7 +37,7 @@ class DownloadTask {
   final String id;
   final DownloadItemType type;
   final String title;
-  final ExonPlatform platform;
+  final ExonPlatform? platform;
   final String url;
   final String targetPath;
   final String? expectedSha256;

@@ -84,6 +84,74 @@ typedef WebPage = ({List<WebGame> games, bool more});
 
 class RomsGames {
   static const host = 'www.romsgames.net';
+  static const archiveFormats = {
+    'zip',
+    '7z',
+    'rar',
+    'iso',
+    'chd',
+    'cso',
+    'rvz',
+    'wbfs',
+    'gcz',
+    'gcm',
+    'nkit',
+    'cdi',
+    'z64',
+    'n64',
+    'v64',
+    '3ds',
+    'cci',
+    'rom',
+    'bin',
+    'img',
+    'dsk',
+    'ssd',
+    'dsd',
+    'uef',
+    'tap',
+    'tzx',
+    'cas',
+    'wav',
+    'sna',
+    'snp',
+    'st2',
+    'adf',
+    'woz',
+    'po',
+    '2mg',
+    'adfs',
+    'ngc',
+    'sg',
+    'smc',
+    'mzt',
+    'mtx',
+    'z80',
+    'jvc',
+    'sdf',
+    'xiso',
+    'nds',
+    'gdi',
+    '3dsx',
+    'cia',
+    'do',
+    'c64',
+    'cpr',
+    'car',
+    'ddp',
+    'sfc',
+    'ngage',
+    'j64',
+    'col',
+    'vsm',
+    'gg',
+    'gma',
+    'd64',
+    'crt',
+    't64',
+    'prg',
+    'a26'
+  };
   static bool delivery(Uri uri) {
     final host = uri.host.toLowerCase();
     return uri.scheme == 'https' &&
@@ -92,6 +160,8 @@ class RomsGames {
         const ['romsgames.net', 'downloadroms.io']
             .any((domain) => host == domain || host.endsWith('.$domain')) &&
         (uri.queryParameters.containsKey('attach') ||
+            archiveFormats
+                .any((ext) => uri.path.toLowerCase().endsWith('.$ext')) ||
             PlatformCatalog.all.any((s) => s.extensions
                 .any((ext) => uri.path.toLowerCase().endsWith('.$ext'))));
   }

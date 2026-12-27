@@ -107,6 +107,28 @@ class MainActivity : FlutterActivity(), InputManager.InputDeviceListener {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "exoncore/archives")
+            .setMethodCallHandler { call, result ->
+                if (call.method != "view") {
+                    result.notImplemented()
+                    return@setMethodCallHandler
+                }
+                try {
+                    val root = File(filesDir, "ExonCore/downloads").canonicalFile
+                    val file = File(call.arguments as String).canonicalFile
+                    require(file.isFile && file.path.startsWith(root.path + File.separator))
+                    val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+                    val mime = if (file.extension.equals("zip", true)) "application/zip" else "application/octet-stream"
+                    val open = Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(uri, mime)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    startActivity(Intent.createChooser(open, "Emülatör seç"))
+                    result.success(true)
+                } catch (error: Exception) {
+                    result.error("ARCHIVE_OPEN", error.message, null)
+                }
+            }
         pads=MethodChannel(flutterEngine.dartExecutor.binaryMessenger,"exoncore/pads")
         pads?.setMethodCallHandler { call,result ->
             when(call.method){

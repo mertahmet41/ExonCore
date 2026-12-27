@@ -29,7 +29,7 @@ void main() {
     'the-punisher-world-930422': 'punisher.zip'
   }.entries) {
     testWidgets(
-        'Single tap installs ${pair.key} fixture, saves HTML and launches once',
+        'Single tap installs ${pair.key} fixture, saves HTML without launching',
         (tester) async {
       final game = (
         title: pair.key,
@@ -68,7 +68,7 @@ void main() {
                                 'cdn.downloadroms.io',
                                 '/demo',
                                 {'attach': 'test.zip'}),
-                            onInstalled: (g) {
+                            onPlay: (g) {
                               launches++;
                               expect(g.localRomPath, endsWith(pair.value));
                             });
@@ -77,7 +77,11 @@ void main() {
       await tester.runAsync(() async {
         await tester.tap(find.text('Play'));
         await pending.timeout(const Duration(seconds: 20));
-        expect(launches, 1, reason: manager.queue.firstOrNull?.errorMessage);
+        expect(launches, 0, reason: manager.queue.firstOrNull?.errorMessage);
+        expect(webAction(game, manager, catalog), 'Oyna');
+        await tester.tap(find.text('Play'));
+        await pending;
+        expect(launches, 1);
         expect(taps, 1);
         expect(await target.readAsBytes(), zip);
         expect(

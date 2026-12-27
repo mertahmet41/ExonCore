@@ -1,3 +1,4 @@
+import 'saved_archives.dart';
 import 'widgets/exon_motion.dart';
 import 'package:flutter/material.dart';
 
@@ -61,6 +62,11 @@ class DownloadDrawerSheet extends StatelessWidget {
                     style: const TextStyle(color: ExonColors.textMuted),
                   ),
                   const Spacer(),
+                  IconButton(
+                      tooltip: 'Oyun arşivleri',
+                      onPressed: () =>
+                          showSavedArchives(context, downloadManager),
+                      icon: const Icon(Icons.folder_open_outlined)),
                   IconButton(
                     onPressed: () => Navigator.of(context).pop(),
                     icon: const Icon(Icons.close),
@@ -147,7 +153,7 @@ class DownloadDrawerSheet extends StatelessWidget {
                   child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                    ExonBadge(label: t.platform.name.toUpperCase()),
+                    ExonBadge(label: t.platform?.name.toUpperCase() ?? 'ARŞİV'),
                     const SizedBox(height: 10),
                     Text(t.title,
                         style: const TextStyle(

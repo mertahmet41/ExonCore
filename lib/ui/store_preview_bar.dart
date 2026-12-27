@@ -553,25 +553,12 @@ class _StoreViewState extends State<StoreView> {
 
   Widget _webCard(WebGame game) {
     final task = widget.downloadManager.taskById(DownloadManager.webId(game));
-    final installed = widget.catalogService.allGames
-        .where((g) =>
-            g.isInstalled &&
-            g.platform == game.system.platform &&
-            (g.tags.contains(game.page.path) ||
-                (!g.tags.contains('RomsGames') && g.title == game.title)))
-        .firstOrNull;
+    final installed = installedWebGame(game, widget.catalogService);
     final active = task != null &&
         task.status != DownloadStatus.completed &&
         task.status != DownloadStatus.failed;
-    final label = installed != null
-        ? 'Oyna'
-        : game.system.platform == null
-            ? 'Yalnızca katalog'
-            : active
-                ? 'İndiriliyor • %${(task.progress * 100).round()}'
-                : task?.status == DownloadStatus.failed
-                    ? 'Yeniden dene'
-                    : 'İndir ve oyna';
+    final label =
+        webAction(game, widget.downloadManager, widget.catalogService);
     const fallback = Center(
         child: Icon(Icons.sports_esports_outlined,
             size: 48, color: ExonColors.textMuted));
@@ -589,7 +576,6 @@ class _StoreViewState extends State<StoreView> {
               }
               downloadWebGame(
                   context, game, widget.downloadManager, widget.catalogService,
-                  onInstalled: widget.onLaunchGame,
                   showDownloads: widget.onOpenDownloads);
             },
             child: Column(
