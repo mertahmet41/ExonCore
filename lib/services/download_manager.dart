@@ -13,6 +13,7 @@ import '../models/download_task.dart';
 import '../models/game.dart';
 import '../models/platform_core.dart';
 import 'storage_paths.dart';
+import 'roms_games.dart';
 import 'store_catalog_service.dart' show StoreCatalogService;
 
 /// HTTP Range (Resume), MB/sn hiz, ETA, SHA-256 dogrulama ve ZIP cikarma
@@ -47,6 +48,47 @@ class DownloadManager extends ChangeNotifier {
       if (t.id == id) return t;
     }
     return null;
+  }
+
+  final _webJobs = <String, ({WebGame game, StoreCatalogService catalog})>{};
+  static String webId(WebGame game) =>
+      'rg_${sha256.convert(utf8.encode(game.page.path)).toString().substring(0, 24)}';
+
+  Future<DownloadTask> enqueueWeb(
+      WebGame game, Uri url, StoreCatalogService catalog) async {
+    final platform = game.system.platform;
+    if (platform == null ||
+        !RomsGames.delivery(url) ||
+        game.page.host != RomsGames.host) {
+      throw const FormatException(
+          'Uygun bir oyun dosyası bağlantısı alınamadı.');
+    }
+    final id = webId(game);
+    final old = taskById(id);
+    if (old != null &&
+        old.status != DownloadStatus.completed &&
+        old.status != DownloadStatus.failed) {
+      return old;
+    }
+    final name = url.queryParameters['attach'] ?? url.pathSegments.last;
+    if (!StoreCatalogService.validName(name) ||
+        !StoreCatalogService.accepts(name, platform)) {
+      throw FormatException(
+          'Bu sistemde desteklenmeyen dosya biçimi: ${p.extension(name)}');
+    }
+    _queue.removeWhere((t) => t.id == id);
+    _webJobs[id] = (game: game, catalog: catalog);
+    final task = DownloadTask(
+        id: id,
+        type: DownloadItemType.rom,
+        title: game.title,
+        platform: platform,
+        url: url.toString(),
+        targetPath: p.join(_paths.romsDirFor(platform).path, name));
+    _queue.add(task);
+    notifyListeners();
+    _pump();
+    return task;
   }
 
   Future<DownloadTask> enqueueGame(GameEntry game) async {
@@ -216,6 +258,7 @@ class DownloadManager extends ChangeNotifier {
     }
     final source = File('${part.path}.source');
     if (await source.exists()) await source.delete();
+    _webJobs.remove(id);
     _queue.removeWhere((DownloadTask t) => t.id == id);
     _completeWaiters(id, null);
     notifyListeners();
@@ -267,7 +310,7 @@ class DownloadManager extends ChangeNotifier {
       final request = http.Request('GET', url);
       request.headers[HttpHeaders.acceptEncodingHeader] = 'identity';
       request.headers[HttpHeaders.userAgentHeader] =
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ExonCore/0.2.4';
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ExonCore/0.2.5';
       if (offset > 0) {
         request.headers[HttpHeaders.rangeHeader] = 'bytes=$offset-';
       }
@@ -468,7 +511,16 @@ class DownloadManager extends ChangeNotifier {
       String resolvedPath = target.path;
       ExonPlatform resolvedPlatform = initial.platform;
 
-      if (initial.type == DownloadItemType.core && initial.extractZip) {
+      final web = _webJobs[initial.id];
+      if (web != null) {
+        _updateTask(
+            initial.id, (t) => t.copyWith(status: DownloadStatus.extracting));
+        resolvedPath = await importPicked(XFile(part.path), initial.platform,
+            providedName: p.basename(initial.targetPath));
+        await web.catalog.registerPicked(resolvedPath, web.game);
+        if (await part.exists()) await part.delete();
+        _webJobs.remove(initial.id);
+      } else if (initial.type == DownloadItemType.core && initial.extractZip) {
         _updateTask(
           initial.id,
           (DownloadTask t) => t.copyWith(status: DownloadStatus.extracting),
@@ -596,8 +648,9 @@ class DownloadManager extends ChangeNotifier {
   }
 
   /// Inspect the selected file in isolation. Never overwrite an installed game.
-  Future<String> importPicked(XFile picked, ExonPlatform platform) async {
-    final name = picked.name;
+  Future<String> importPicked(XFile picked, ExonPlatform platform,
+      {String? providedName}) async {
+    final name = providedName ?? picked.name;
     if (!StoreCatalogService.accepts(name, platform) ||
         name.toLowerCase().endsWith('.cue')) {
       throw const FormatException(
@@ -607,9 +660,24 @@ class DownloadManager extends ChangeNotifier {
     try {
       final scratch = await StoragePaths.initialize(customRoot: dir);
       final staged = File(p.join(dir.path, 'picked.part'));
-      await picked.openRead().cast<List<int>>().pipe(staged.openWrite());
+      if (providedName != null) {
+        await File(picked.path).rename(staged.path);
+      } else {
+        await picked.openRead().cast<List<int>>().pipe(staged.openWrite());
+      }
       if (await staged.length() == 0 || await _isWebPage(staged)) {
         throw const FormatException('Geçerli bir oyun dosyası seçin.');
+      }
+      if (providedName != null) {
+        final signature =
+            await staged.openRead(0, 4).expand((bytes) => bytes).toList();
+        if (signature.length < 4 ||
+            listEquals(signature, [77, 90, 144, 0]) ||
+            listEquals(signature, [127, 69, 76, 70]) ||
+            listEquals(signature, [82, 97, 114, 33])) {
+          throw const FormatException(
+              'Geçersiz veya desteklenmeyen oyun dosyası.');
+        }
       }
       final destDir = _paths.romsDirFor(platform);
       await destDir.create(recursive: true);

@@ -934,6 +934,7 @@ class _ExonAppShellState extends State<ExonAppShell> {
         );
       case 1:
         return StoreView(
+          webCatalog: true,
           catalogService: widget.catalogService,
           downloadManager: widget.downloadManager,
           profileService: widget.profileService,

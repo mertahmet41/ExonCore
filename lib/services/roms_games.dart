@@ -30,6 +30,19 @@ typedef WebPage = ({List<WebGame> games, bool more});
 
 class RomsGames {
   static const host = 'www.romsgames.net';
+  static bool delivery(Uri uri) {
+    final host = uri.host.toLowerCase();
+    return uri.scheme == 'https' &&
+        uri.userInfo.isEmpty &&
+        uri.port == 443 &&
+        const ['romsgames.net', 'downloadroms.io']
+            .any((domain) => host == domain || host.endsWith('.$domain')) &&
+        (uri.queryParameters.containsKey('attach') ||
+            RegExp(r'\.(zip|nes|gba|gbc|gb|smc|sfc|md|a26|iso|chd)$',
+                    caseSensitive: false)
+                .hasMatch(uri.path));
+  }
+
   static final root = Uri.https(host, '/roms/');
   // Offline platform index from https://www.romsgames.net/roms/
   static const packaged = <WebSystem>[

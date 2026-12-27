@@ -1,6 +1,6 @@
-import 'package:file_selector/file_selector.dart';
+import 'roms_download.dart';
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
+
 import '../services/download_manager.dart';
 import '../services/roms_games.dart';
 import '../services/store_catalog_service.dart';
@@ -114,58 +114,6 @@ class _RomsGamesState extends State<RomsGamesView> {
       }
     } finally {
       if (mounted && n == _request) setState(() => _busy = false);
-    }
-  }
-
-  void _message(String s) {
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s)));
-    }
-  }
-
-  Future<void> _show(WebGame game) async {
-    final action = await showExonDialog<int>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-                backgroundColor: ExonColors.surface,
-                title: Text(game.title),
-                scrollable: true,
-                content: Text(game.system.platform == null
-                    ? '${game.system.name} için uyumlu çekirdek yok. Bu oyunun sayfasını tarayıcıda inceleyebilirsin.'
-                    : '${game.system.name} • Sitede Save Game ile kullanım hakkına sahip olduğun dosyayı kaydet. Buraya dönüp Dosya seç ile kütüphaneye ekle.'),
-                actions: [
-                  TextButton(
-                      onPressed: () => Navigator.pop(ctx),
-                      child: const Text('Kapat')),
-                  if (game.system.platform != null)
-                    OutlinedButton.icon(
-                        onPressed: () => Navigator.pop(ctx, 2),
-                        icon: const Icon(Icons.file_open_outlined),
-                        label: const Text('Dosya seç')),
-                  FilledButton.icon(
-                      onPressed: () => Navigator.pop(ctx, 1),
-                      icon: const Icon(Icons.open_in_new),
-                      label: const Text('RomsGames’te aç')),
-                ]));
-    if (!mounted || action == null) return;
-    try {
-      if (action == 1) {
-        if (!await launchUrl(game.page, mode: LaunchMode.externalApplication)) {
-          _message('Tarayıcı bulunamadı.');
-        }
-        return;
-      }
-      final picked = await openFile();
-      if (picked == null || !mounted) return;
-      setState(() => _busy = true);
-      final path =
-          await widget.downloads.importPicked(picked, game.system.platform!);
-      await widget.catalog.registerPicked(path, game);
-      _message('${game.title} kütüphaneye eklendi.');
-    } catch (e) {
-      _message('İşlem tamamlanamadı. $e');
-    } finally {
-      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -286,7 +234,11 @@ class _RomsGamesState extends State<RomsGamesView> {
                                                 ? null
                                                 : () {
                                                     if (game != null) {
-                                                      _show(game);
+                                                      downloadWebGame(
+                                                          context,
+                                                          game,
+                                                          widget.downloads,
+                                                          widget.catalog);
                                                     } else {
                                                       _text.clear();
                                                       _listing = null;
@@ -346,13 +298,13 @@ class _RomsGamesState extends State<RomsGamesView> {
                                                               const SizedBox(
                                                                   height: 5),
                                                               Text(
-                                                                  game != null
-                                                                      ? system
-                                                                          .name
-                                                                      : system.platform ==
+                                                                  system.platform ==
+                                                                          null
+                                                                      ? 'Yalnızca katalog'
+                                                                      : game ==
                                                                               null
-                                                                          ? 'Yalnızca katalog'
-                                                                          : 'Dosya eklenebilir',
+                                                                          ? 'Oyunları göster'
+                                                                          : 'İndir ve kur',
                                                                   maxLines: 1,
                                                                   overflow:
                                                                       TextOverflow

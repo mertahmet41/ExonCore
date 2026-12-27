@@ -189,7 +189,7 @@ class StoreCatalogService extends ChangeNotifier {
 
   static const Map<String, String> _headers = <String, String>{
     'User-Agent':
-        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ExonCore/0.2.4 (ConsoleShell)',
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ExonCore/0.2.5 (ConsoleShell)',
     'Accept': '*/*',
   };
 
@@ -748,7 +748,7 @@ class StoreCatalogService extends ChangeNotifier {
         fileName: name,
         originalDescription: prior?.originalDescription ?? game.system.name,
         developer: prior?.developer ?? 'RomsGames',
-        tags: [game.system.name, 'RomsGames'],
+        tags: [game.system.name, 'RomsGames', game.page.path],
         isInstalled: true,
         localRomPath: path,
         coverUrl: game.cover?.toString(),
