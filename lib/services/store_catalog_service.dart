@@ -189,7 +189,7 @@ class StoreCatalogService extends ChangeNotifier {
 
   static const Map<String, String> _headers = <String, String>{
     'User-Agent':
-        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ExonCore/0.2.7 (ConsoleShell)',
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ExonCore/0.2.8 (ConsoleShell)',
     'Accept': '*/*',
   };
 
@@ -361,13 +361,16 @@ class StoreCatalogService extends ChangeNotifier {
     if (!validName(name)) return false;
     final ext = p.extension(name).toLowerCase();
     if (ext == '.zip') return true;
-    if (ext == '.bin') return platform == ExonPlatform.genesis;
+    if (ext == '.bin' && platform == ExonPlatform.genesis) return true;
     if (ext == '.md' &&
         const {'readme.md', 'license.md', 'changelog.md'}
             .contains(name.toLowerCase())) {
       return false;
     }
-    return PlatformCatalog.detectFromFilename(name)?.platform == platform;
+    return ext.length > 1 &&
+        PlatformCatalog.byPlatform(platform)
+            .extensions
+            .contains(ext.substring(1));
   }
 
   static Uri? webUrl(Uri base, dynamic raw) {

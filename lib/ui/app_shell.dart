@@ -958,6 +958,7 @@ class _ExonAppShellState extends State<ExonAppShell> {
         );
       case 3:
         return PlatformsView(
+          onLaunch: _launchGame,
           downloads: widget.downloadManager,
           coreManager: widget.coreManager,
           catalogService: widget.catalogService,
@@ -1033,7 +1034,7 @@ class CorePreparationView extends StatelessWidget {
                                   color: ExonColors.textPrimary)),
                           const SizedBox(height: 8),
                           Text(
-                              '${spec.name} için gerekli bileşen (yaklaşık ${spec.coreSizeMb} MB) otomatik indiriliyor. Bu işlem yalnızca ilk açılışta yapılır.',
+                              '${spec.name} için gerekli bileşen otomatik indiriliyor. Bu işlem yalnızca ilk açılışta yapılır.',
                               textAlign: TextAlign.center,
                               style: const TextStyle(
                                   fontSize: 13.76,

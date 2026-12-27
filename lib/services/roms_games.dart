@@ -26,6 +26,55 @@ class WebSystem {
         'snk-neo-geo' ||
         'mame-037b11' =>
           ExonPlatform.arcade,
+        'nintendo-ds' => ExonPlatform.nds,
+        'zx-spectrum' => ExonPlatform.spectrum,
+        'amiga-500' => ExonPlatform.amiga,
+        'amstrad-cpc' => ExonPlatform.cpc,
+        'turbografx-16' => ExonPlatform.pce,
+        'atari-800' => ExonPlatform.atari800,
+        'apple-ii' => ExonPlatform.apple2,
+        'sega-32x' => ExonPlatform.sega32x,
+        'colecovision' => ExonPlatform.coleco,
+        'atari-7800-prosystem' => ExonPlatform.a7800,
+        'msx-computer' => ExonPlatform.msx,
+        'wonderswan' => ExonPlatform.ws,
+        'nintendo-virtual-boy' => ExonPlatform.vb,
+        'atari-lynx' => ExonPlatform.lynx,
+        'neo-geo-pocket' => ExonPlatform.ngp,
+        'intellivision' => ExonPlatform.intv,
+        'bbc-micro' => ExonPlatform.bbc,
+        'atari-5200-supersystem' => ExonPlatform.a5200,
+        'atari-jaguar' => ExonPlatform.jaguar,
+        'atari-st' => ExonPlatform.atariST,
+        'nintendo-pokemon-mini' => ExonPlatform.mini,
+        'commodore-vic20' => ExonPlatform.vic20,
+        'sharp-x68000' => ExonPlatform.x68k,
+        'magnavox-odyssey-2' => ExonPlatform.odyssey,
+        'gce-vectrex' => ExonPlatform.vectrex,
+        'sinclair-zx81' => ExonPlatform.zx81,
+        'thomson-mo5' => ExonPlatform.mo5,
+        'watara-supervision' => ExonPlatform.supervision,
+        'sega-visual-memory-system' => ExonPlatform.vmu,
+        'fairchild-channel-f' => ExonPlatform.channelF,
+        'super-grafx' => ExonPlatform.sgx,
+        'emerson-arcadia-2001' => ExonPlatform.arcadia,
+        'epoch-super-cassette-vision' => ExonPlatform.scv,
+        'commodore-plus4-c16' => ExonPlatform.plus4,
+        'elektronika-bk' => ExonPlatform.bk,
+        'commodore-pet' => ExonPlatform.pet,
+        'galaksija' => ExonPlatform.galaksija,
+        'funtech-super-acan' => ExonPlatform.acan,
+        'z-machine-infocom' => ExonPlatform.zmachine,
+        'casio-pv1000' => ExonPlatform.pv1000,
+        'sega-saturn' => ExonPlatform.saturn,
+        'neo-geo-pocket-color' => ExonPlatform.ngp,
+        'philips-videopac' => ExonPlatform.odyssey,
+        'msx-2' => ExonPlatform.msx,
+        'amstrad-gx4000' => ExonPlatform.cpc,
+        'colecovision-adam' => ExonPlatform.coleco,
+        'sega-pico' || 'sega-super-control-station' => ExonPlatform.sega32x,
+        'nintendo-famicom-disk-system' => ExonPlatform.nes,
+        'sufami-turbo' => ExonPlatform.snes,
         _ => null
       };
 }
@@ -43,9 +92,8 @@ class RomsGames {
         const ['romsgames.net', 'downloadroms.io']
             .any((domain) => host == domain || host.endsWith('.$domain')) &&
         (uri.queryParameters.containsKey('attach') ||
-            RegExp(r'\.(zip|nes|gba|gbc|gb|smc|sfc|md|gg|sg|sms|a26|iso|chd)$',
-                    caseSensitive: false)
-                .hasMatch(uri.path));
+            PlatformCatalog.all.any((s) => s.extensions
+                .any((ext) => uri.path.toLowerCase().endsWith('.$ext'))));
   }
 
   static final root = Uri.https(host, '/roms/');

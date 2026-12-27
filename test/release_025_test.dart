@@ -110,7 +110,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 501));
     await tester.pumpAndSettle();
     expect(find.text('Test Cart'), findsOneWidget);
-    expect(find.text('İndir ve kur'), findsOneWidget);
+    expect(find.text('İndir ve oyna'), findsOneWidget);
     await tester.runAsync(() => paths.rootDir.delete(recursive: true));
   });
 }

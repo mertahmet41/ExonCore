@@ -324,7 +324,7 @@ class DownloadManager extends ChangeNotifier {
       final request = http.Request('GET', url);
       request.headers[HttpHeaders.acceptEncodingHeader] = 'identity';
       request.headers[HttpHeaders.userAgentHeader] =
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ExonCore/0.2.7';
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ExonCore/0.2.8';
       if (_webJobs.containsKey(task.id) && RomsGames.delivery(url)) {
         request.headers[HttpHeaders.refererHeader] =
             'https://${RomsGames.host}/';
@@ -725,7 +725,12 @@ class DownloadManager extends ChangeNotifier {
       }
       for (final f in files) {
         final base = p.basename(f.path);
-        if (File(p.join(destDir.path, base)).existsSync()) {
+        final existing = File(p.join(destDir.path, base));
+        if (await existing.exists() &&
+            !(providedName != null &&
+                files.length == 1 &&
+                base.toLowerCase().endsWith('.zip') &&
+                await _isWebPage(existing))) {
           throw FormatException('Dosya zaten mevcut: $base');
         }
         if (base.toLowerCase().endsWith('.nes')) {
@@ -737,7 +742,27 @@ class DownloadManager extends ChangeNotifier {
         }
       }
       for (final f in files) {
-        await f.rename(p.join(destDir.path, p.basename(f.path)));
+        final dest = File(p.join(destDir.path, p.basename(f.path)));
+        File? backup;
+        if (await dest.exists()) {
+          if (providedName == null ||
+              files.length != 1 ||
+              !dest.path.toLowerCase().endsWith('.zip') ||
+              !await _isWebPage(dest)) {
+            throw FormatException(
+                'Dosya zaten mevcut: ${p.basename(dest.path)}');
+          }
+          backup = await dest.rename(
+              '${dest.path}.${DateTime.now().microsecondsSinceEpoch}.invalid');
+        }
+        try {
+          await f.rename(dest.path);
+        } catch (_) {
+          if (backup != null && !await dest.exists()) {
+            await backup.rename(dest.path);
+          }
+          rethrow;
+        }
       }
       return p.join(destDir.path, installed);
     } finally {
@@ -815,8 +840,8 @@ class DownloadManager extends ChangeNotifier {
           .toList();
       // Prefer a matching console image, especially a CUE before its track files.
       final preferred = candidates.where((e) =>
-          PlatformCatalog.detectFromFilename(e.name)?.platform ==
-          initialPlatform);
+          PlatformCatalog.byPlatform(initialPlatform).extensions.contains(
+              p.extension(e.name).toLowerCase().replaceFirst('.', '')));
       for (final ArchiveFile entry in [...preferred, ...candidates]) {
         final String name = p.basename(entry.name);
         if (!StoreCatalogService.validName(name)) continue;
@@ -827,7 +852,26 @@ class DownloadManager extends ChangeNotifier {
           detectedConsolePlatform = initialPlatform;
           break;
         }
-        final PlatformSpec? spec = PlatformCatalog.detectFromFilename(name);
+        if (initialPlatform == ExonPlatform.arcade &&
+            !const {
+              '.nes',
+              '.sfc',
+              '.smc',
+              '.gba',
+              '.gb',
+              '.gbc',
+              '.md',
+              '.a26',
+              '.a78',
+              '.nds'
+            }.contains(p.extension(name).toLowerCase())) {
+          continue;
+        }
+        final PlatformSpec? spec = initialPlatform != ExonPlatform.arcade &&
+                !name.toLowerCase().endsWith('.zip') &&
+                StoreCatalogService.accepts(name, initialPlatform)
+            ? PlatformCatalog.byPlatform(initialPlatform)
+            : PlatformCatalog.detectFromFilename(name);
         if (spec != null &&
             spec.platform != ExonPlatform.arcade &&
             StoreCatalogService.accepts(name, spec.platform)) {

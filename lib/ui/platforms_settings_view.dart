@@ -23,12 +23,14 @@ class PlatformsView extends StatefulWidget {
     required this.catalogService,
     required this.onSelectPlatform,
     this.downloads,
+    this.onLaunch,
   });
 
   final CoreManager coreManager;
   final StoreCatalogService catalogService;
   final ValueChanged<ExonPlatform> onSelectPlatform;
   final DownloadManager? downloads;
+  final ValueChanged<GameEntry>? onLaunch;
 
   @override
   State<PlatformsView> createState() => _PlatformsViewState();
@@ -87,7 +89,12 @@ class _PlatformsViewState extends State<PlatformsView> {
                 if (widget.downloads != null)
                   OutlinedButton.icon(
                       onPressed: () => RomsGamesView.open(
-                          context, widget.catalogService, widget.downloads!),
+                          context,
+                          widget.catalogService,
+                          widget.downloads!,
+                          '',
+                          null,
+                          widget.onLaunch),
                       icon: const Icon(Icons.public, size: 18),
                       label: const Text('RomsGames'))
               ]),
@@ -134,7 +141,8 @@ class _PlatformsViewState extends State<PlatformsView> {
                                   widget.catalogService,
                                   widget.downloads!,
                                   '',
-                                  sys),
+                                  sys,
+                                  widget.onLaunch),
                               child: Padding(
                                   padding: const EdgeInsets.all(16),
                                   child: Column(
@@ -167,7 +175,7 @@ class _PlatformsViewState extends State<PlatformsView> {
                                         Text(
                                             sys.platform == null
                                                 ? 'Yalnızca katalog'
-                                                : 'Katalog • Dosya eklenebilir',
+                                                : 'İndir ve oyna',
                                             style: const TextStyle(
                                                 fontSize: 12,
                                                 color:
@@ -235,7 +243,12 @@ class _PlatformsViewState extends State<PlatformsView> {
                                             )),
                                         const SizedBox(height: 8),
                                         _pcRow(
-                                            'Dönem', _periods[spec.platform]!),
+                                            _periods.containsKey(spec.platform)
+                                                ? 'Dönem'
+                                                : 'Çekirdek',
+                                            _periods[spec.platform] ??
+                                                spec.coreId.replaceAll(
+                                                    '_libretro', '')),
                                         const SizedBox(height: 6),
                                         _pcRow(
                                           'Kütüphanede',
@@ -274,7 +287,9 @@ class _PlatformsViewState extends State<PlatformsView> {
                                         const Spacer(),
                                         _pcRow(
                                           'Bileşen Boyutu',
-                                          '${spec.coreSizeMb.toStringAsFixed(1)} MB',
+                                          spec.coreSizeMb > 0
+                                              ? '${spec.coreSizeMb.toStringAsFixed(1)} MB'
+                                              : 'İsteğe bağlı',
                                         ),
                                       ],
                                     ),
@@ -999,7 +1014,9 @@ class _SettingsViewState extends State<SettingsView> {
                                   ),
                                 ),
                                 Text(
-                                  '${spec.coreId} • ${spec.coreSizeMb.toStringAsFixed(1)} MB',
+                                  spec.coreSizeMb > 0
+                                      ? '${spec.coreId} • ${spec.coreSizeMb.toStringAsFixed(1)} MB'
+                                      : spec.coreId,
                                   style: const TextStyle(
                                     fontSize: 12,
                                     color: ExonColors.textMuted,

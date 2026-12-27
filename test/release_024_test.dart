@@ -1,3 +1,4 @@
+import 'package:exoncore/models/platform_core.dart';
 import 'dart:io';
 import 'package:archive/archive.dart';
 import 'package:file_selector/file_selector.dart';
@@ -56,7 +57,8 @@ void main() {
   test('RomsGames index, pagination and local installation persist', () async {
     const systems = RomsGames.packaged;
     expect(systems.length, 105);
-    expect(systems.firstWhere((s) => s.slug == 'nintendo-ds').platform, isNull);
+    expect(systems.firstWhere((s) => s.slug == 'nintendo-ds').platform,
+        ExonPlatform.nds);
     final page = RomsGames.games(
         '<h1>SNES</h1><a href="/super-nintendo-rom-demo/"><img alt="Demo" src="//cache.downloadroms.io/demo.png"></a><a href="/roms/super-nintendo/?page=2">2</a>',
         systems,

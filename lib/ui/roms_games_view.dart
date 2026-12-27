@@ -1,3 +1,4 @@
+import '../models/game.dart';
 import 'roms_download.dart';
 import 'package:flutter/material.dart';
 
@@ -12,13 +13,18 @@ class RomsGamesView extends StatefulWidget {
       required this.catalog,
       required this.downloads,
       this.initial,
+      this.onLaunch,
       this.query = ''});
   final StoreCatalogService catalog;
   final DownloadManager downloads;
   final String query;
+  final ValueChanged<GameEntry>? onLaunch;
   final WebSystem? initial;
   static Future<void> open(BuildContext context, StoreCatalogService catalog,
-          DownloadManager downloads, [String query = '', WebSystem? initial]) =>
+          DownloadManager downloads,
+          [String query = '',
+          WebSystem? initial,
+          ValueChanged<GameEntry>? onLaunch]) =>
       Navigator.push(
           context,
           MaterialPageRoute(
@@ -26,6 +32,7 @@ class RomsGamesView extends StatefulWidget {
                   catalog: catalog,
                   downloads: downloads,
                   initial: initial,
+                  onLaunch: onLaunch,
                   query: query)));
   @override
   State<RomsGamesView> createState() => _RomsGamesState();
@@ -238,7 +245,23 @@ class _RomsGamesState extends State<RomsGamesView> {
                                                           context,
                                                           game,
                                                           widget.downloads,
-                                                          widget.catalog);
+                                                          widget.catalog,
+                                                          onInstalled:
+                                                              widget.onLaunch ==
+                                                                      null
+                                                                  ? null
+                                                                  : (game) {
+                                                                      if (!mounted) {
+                                                                        return;
+                                                                      }
+                                                                      final launch =
+                                                                          widget
+                                                                              .onLaunch!;
+                                                                      Navigator.pop(
+                                                                          context);
+                                                                      launch(
+                                                                          game);
+                                                                    });
                                                     } else {
                                                       _text.clear();
                                                       _listing = null;
@@ -304,7 +327,7 @@ class _RomsGamesState extends State<RomsGamesView> {
                                                                       : game ==
                                                                               null
                                                                           ? 'Oyunları göster'
-                                                                          : 'İndir ve kur',
+                                                                          : 'İndir ve oyna',
                                                                   maxLines: 1,
                                                                   overflow:
                                                                       TextOverflow

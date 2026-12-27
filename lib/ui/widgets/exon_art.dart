@@ -466,7 +466,8 @@ class ExonPlatformBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (spec.platform != ExonPlatform.c64) {
+    if (const {'arcade', 'atari', 'gba', 'genesis', 'nes', 'ps1', 'psp', 'snes'}
+        .contains(spec.dirName)) {
       return Image.asset('assets/platforms/${spec.dirName}.png',
           fit: BoxFit.cover, semanticLabel: spec.shortLabel);
     }

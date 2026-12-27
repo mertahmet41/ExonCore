@@ -235,6 +235,15 @@ bool cb_environment(unsigned cmd, void* data) {
     case RETRO_ENV_GET_VARIABLE: {
       auto* variable = static_cast<retro_variable*>(data);
       if (!variable || !variable->key) return false;
+      // The PV-1000 driver uses a raw cartridge in roms/pv1000/.
+      if (std::strcmp(variable->key, "mame_softlists_enable") == 0) {
+        variable->value = "disabled";
+        return true;
+      }
+      if (std::strcmp(variable->key, "mame_media_type") == 0) {
+        variable->value = "cart";
+        return true;
+      }
       const auto found = g_core_options.find(variable->key);
       variable->value = found == g_core_options.end() ? nullptr : found->second.c_str();
       return variable->value != nullptr;

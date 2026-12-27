@@ -557,7 +557,8 @@ class _StoreViewState extends State<StoreView> {
         .where((g) =>
             g.isInstalled &&
             g.platform == game.system.platform &&
-            (g.tags.contains(game.page.path) || g.title == game.title))
+            (g.tags.contains(game.page.path) ||
+                (!g.tags.contains('RomsGames') && g.title == game.title)))
         .firstOrNull;
     final active = task != null &&
         task.status != DownloadStatus.completed &&
@@ -570,7 +571,7 @@ class _StoreViewState extends State<StoreView> {
                 ? 'İndiriliyor • %${(task.progress * 100).round()}'
                 : task?.status == DownloadStatus.failed
                     ? 'Yeniden dene'
-                    : 'İndir ve kur';
+                    : 'İndir ve oyna';
     const fallback = Center(
         child: Icon(Icons.sports_esports_outlined,
             size: 48, color: ExonColors.textMuted));
@@ -588,6 +589,7 @@ class _StoreViewState extends State<StoreView> {
               }
               downloadWebGame(
                   context, game, widget.downloadManager, widget.catalogService,
+                  onInstalled: widget.onLaunchGame,
                   showDownloads: widget.onOpenDownloads);
             },
             child: Column(
@@ -840,7 +842,7 @@ class _StoreViewState extends State<StoreView> {
             _syncWeb();
           } else {
             await RomsGamesView.open(context, widget.catalogService,
-                widget.downloadManager, g.title);
+                widget.downloadManager, g.title, null, widget.onLaunchGame);
           }
           return;
         }

@@ -1,3 +1,4 @@
+import '../models/game.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
@@ -10,7 +11,9 @@ import '../theme/exon_theme.dart';
 
 Future<void> downloadWebGame(BuildContext context, WebGame game,
     DownloadManager manager, StoreCatalogService catalog,
-    {VoidCallback? showDownloads}) async {
+    {VoidCallback? showDownloads,
+    ValueChanged<GameEntry>? onInstalled,
+    Future<Uri?> Function()? requestDelivery}) async {
   final messenger = ScaffoldMessenger.of(context);
   void info(String message) {
     if (messenger.mounted) {
@@ -35,15 +38,25 @@ Future<void> downloadWebGame(BuildContext context, WebGame game,
     showDownloads?.call();
     return;
   }
-  if (catalog.allGames.any((g) =>
-      g.isInstalled &&
-      g.platform == game.system.platform &&
-      (g.tags.contains(game.page.path) || g.title == game.title))) {
-    info('Bu oyun kütüphanende yüklü.');
+  final installed = catalog.allGames
+      .where((g) =>
+          g.isInstalled &&
+          g.platform == game.system.platform &&
+          (g.tags.contains(game.page.path) ||
+              (!g.tags.contains('RomsGames') && g.title == game.title)))
+      .firstOrNull;
+  if (installed != null) {
+    if (onInstalled != null) {
+      onInstalled(installed);
+    } else {
+      info('Bu oyun kütüphanende yüklü.');
+    }
     return;
   }
-  final url = await Navigator.push<Uri>(
-      context, MaterialPageRoute(builder: (_) => _SiteDownload(game: game)));
+  final delivery = requestDelivery?.call() ??
+      Navigator.push<Uri>(context,
+          MaterialPageRoute(builder: (_) => _SiteDownload(game: game)));
+  final url = await delivery;
   if (url == null) return;
   try {
     await manager.enqueueWeb(game, url, catalog);
@@ -51,7 +64,20 @@ Future<void> downloadWebGame(BuildContext context, WebGame game,
     final path = await manager.waitForCompletion(id);
     final task = manager.taskById(id);
     if (path != null) {
-      info('${game.title} kütüphaneye kuruldu.');
+      final entry = catalog.allGames
+          .where((g) =>
+              g.isInstalled &&
+              g.localRomPath == path &&
+              g.tags.contains(game.page.path))
+          .firstOrNull;
+      if (entry != null &&
+          onInstalled != null &&
+          context.mounted &&
+          ModalRoute.of(context)?.isCurrent == true) {
+        onInstalled(entry);
+      } else {
+        info('${game.title} kütüphaneye kuruldu.');
+      }
     } else if (task?.status == DownloadStatus.failed) {
       info(task?.errorMessage ?? 'İndirme başarısız.');
     }
