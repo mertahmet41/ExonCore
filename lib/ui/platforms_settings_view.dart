@@ -326,7 +326,9 @@ class _SettingsViewState extends State<SettingsView> {
           widget.catalogService.sources.where((s) => s.url == raw).firstOrNull;
       final int added = await widget.catalogService.importFromUrl(
         raw,
-        forcedPlatform: _forcedPlatform ?? previous?.platform,
+        forcedPlatform: overrideUrl == null
+            ? _forcedPlatform ?? previous?.platform
+            : previous?.platform,
       );
       if (!mounted) return;
       setState(() {
@@ -720,17 +722,21 @@ class _SettingsViewState extends State<SettingsView> {
                     if (e.level == 'warn') c = ExonColors.warn;
                     if (e.level == 'err') c = ExonColors.err;
                     if (e.level == 'acc') c = ExonColors.accentText;
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 3),
-                      child: Text(
-                        '${e.timestamp}   ${e.message}',
-                        style: TextStyle(
-                          fontFamily: 'monospace',
-                          fontSize: 12,
-                          color: c,
-                        ),
-                      ),
-                    );
+                    return ExonEntrance(
+                        key: ObjectKey(e),
+                        from: Offset.zero,
+                        duration: const Duration(milliseconds: 200),
+                        child: Padding(
+                          padding: const EdgeInsets.only(bottom: 3),
+                          child: Text(
+                            '${e.timestamp}   ${e.message}',
+                            style: TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 12,
+                              color: c,
+                            ),
+                          ),
+                        ));
                   },
                 ),
         ),
@@ -752,84 +758,100 @@ class _SettingsViewState extends State<SettingsView> {
           )
         else
           for (final CatalogSource src in sources)
-            Container(
-              margin: const EdgeInsets.only(bottom: 10),
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: ExonColors.surface,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: ExonColors.line),
-              ),
-              child: Row(
-                children: <Widget>[
-                  Container(
-                    width: 40,
-                    height: 40,
-                    decoration: BoxDecoration(
-                      color: ExonColors.bg1,
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(color: ExonColors.line2),
-                    ),
-                    child: const Icon(Icons.dns_outlined,
-                        size: 18, color: ExonColors.textSecondary),
+            ExonEntrance(
+                key: ValueKey(src.id),
+                from: Offset.zero,
+                duration: const Duration(milliseconds: 250),
+                child: Container(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: ExonColors.surface,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: ExonColors.line),
                   ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        Row(
+                  child: Row(
+                    children: <Widget>[
+                      Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: ExonColors.bg1,
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(color: ExonColors.line2),
+                        ),
+                        child: const Icon(Icons.dns_outlined,
+                            size: 18, color: ExonColors.textSecondary),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: <Widget>[
+                            Row(
+                              children: <Widget>[
+                                Flexible(
+                                    child: Text(
+                                  src.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    color: ExonColors.textPrimary,
+                                  ),
+                                )),
+                                const SizedBox(width: 8),
+                                ExonStatusPill(
+                                  label: src.kind.toUpperCase(),
+                                  tone: PillTone.ok,
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 3),
                             Text(
-                              src.name,
+                              src.url,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
-                                fontWeight: FontWeight.w700,
-                                color: ExonColors.textPrimary,
+                                fontFamily: 'monospace',
+                                fontSize: 11.5,
+                                color: ExonColors.textMuted,
                               ),
                             ),
-                            const SizedBox(width: 8),
-                            ExonStatusPill(
-                              label: src.kind.toUpperCase(),
-                              tone: PillTone.ok,
+                            const SizedBox(height: 2),
+                            Text(
+                              '${src.gameCount} oyun eşleştirildi',
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                color: ExonColors.textSecondary,
+                              ),
                             ),
                           ],
                         ),
-                        const SizedBox(height: 3),
-                        Text(
-                          src.url,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontFamily: 'monospace',
-                            fontSize: 11.5,
-                            color: ExonColors.textMuted,
-                          ),
+                      ),
+                      if (MediaQuery.sizeOf(context).width < 680)
+                        IconButton(
+                            tooltip: 'Yeniden Tara',
+                            icon: const Icon(Icons.refresh),
+                            onPressed:
+                                scanning ? null : () => _importUrl(src.url))
+                      else
+                        OutlinedButton(
+                          onPressed:
+                              scanning ? null : () => _importUrl(src.url),
+                          child: const Text('Yeniden Tara'),
                         ),
-                        const SizedBox(height: 2),
-                        Text(
-                          '${src.gameCount} oyun eşleştirildi',
-                          style: const TextStyle(
-                            fontSize: 11.5,
-                            color: ExonColors.textSecondary,
-                          ),
-                        ),
-                      ],
-                    ),
+                      const SizedBox(width: 8),
+                      IconButton(
+                        tooltip: 'Kaynağı Sil',
+                        icon: const Icon(Icons.delete_outline,
+                            color: ExonColors.textSecondary),
+                        onPressed: () =>
+                            widget.catalogService.removeSource(src.id),
+                      ),
+                    ],
                   ),
-                  OutlinedButton(
-                    onPressed: scanning ? null : () => _importUrl(src.url),
-                    child: const Text('Yeniden Tara'),
-                  ),
-                  const SizedBox(width: 8),
-                  IconButton(
-                    tooltip: 'Kaynağı Sil',
-                    icon: const Icon(Icons.delete_outline,
-                        color: ExonColors.textSecondary),
-                    onPressed: () => widget.catalogService.removeSource(src.id),
-                  ),
-                ],
-              ),
-            ),
+                )),
       ],
     );
   }

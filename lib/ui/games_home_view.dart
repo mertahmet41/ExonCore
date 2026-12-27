@@ -89,7 +89,9 @@ class _GamesHomeViewState extends State<GamesHomeView> {
         widget.downloadManager,
       ]),
       builder: (BuildContext context, Widget? _) {
-        final List<GameEntry> all = widget.catalogService.allGames;
+        final all = widget.catalogService.allGames
+            .where((g) => g.isInstalled || !g.hasBrokenSource)
+            .toList();
         if (all.isEmpty) {
           return _EmptyHomeState(
             onOpenSourcesSettings: widget.onOpenSourcesSettings,

@@ -1,5 +1,6 @@
 import 'widgets/exon_motion.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../models/download_task.dart';
 import '../models/game.dart';
@@ -47,6 +48,9 @@ class _StoreViewState extends State<StoreView> {
   void initState() {
     super.initState();
     _searchCtrl.text = widget.catalogService.query.searchText;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.catalogService.ensureStarterCatalog();
+    });
   }
 
   @override
@@ -459,19 +463,109 @@ class _StoreViewState extends State<StoreView> {
     }
   }
 
-  void _activate(GameEntry g) {
+  Future<String?> _chooseSource(GameEntry game, String? error) async {
+    var entered = '';
+    final official = game.officialStoreUrl;
+    return showExonDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+                backgroundColor: ExonColors.surface,
+                title: Text(game.title),
+                scrollable: true,
+                content: SizedBox(
+                    width: 440,
+                    child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(error ??
+                              'Bu kaynaktaki ZIP dosyası oyun içermiyor. Kullanım hakkına sahip olduğun bir oyun dosyasının doğrudan bağlantısını ekleyebilirsin.'),
+                          if (official != null) ...[
+                            const SizedBox(height: 12),
+                            const Text(
+                                'Resmî PC sürümü Steam’de ayrı çalışır. ExonCore için ROM sağlamaz.'),
+                            TextButton.icon(
+                                onPressed: () async {
+                                  await Clipboard.setData(
+                                      ClipboardData(text: official));
+                                  if (mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                        const SnackBar(
+                                            content: Text(
+                                                'Steam bağlantısı kopyalandı.')));
+                                  }
+                                },
+                                icon: const Icon(Icons.copy),
+                                label:
+                                    const Text('Steam bağlantısını kopyala')),
+                          ],
+                          const SizedBox(height: 12),
+                          TextField(
+                              keyboardType: TextInputType.url,
+                              onChanged: (v) => entered = v.trim(),
+                              onSubmitted: (value) {
+                                if (value.trim().isNotEmpty) {
+                                  Navigator.pop(ctx, value.trim());
+                                }
+                              },
+                              decoration: const InputDecoration(
+                                  labelText: 'Doğrudan dosya bağlantısı',
+                                  hintText: 'https://…')),
+                        ])),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      child: const Text('Kapat')),
+                  if (error != null)
+                    TextButton(
+                        onPressed: () => Navigator.pop(ctx, ''),
+                        child: const Text('Tekrar dene')),
+                  FilledButton(
+                      onPressed: () {
+                        if (entered.isNotEmpty) Navigator.pop(ctx, entered);
+                      },
+                      child: const Text('Bağlantıdan indir'))
+                ]));
+  }
+
+  Future<void> _activate(GameEntry g) async {
     final dl = widget.downloadManager.taskById(g.id);
     if (g.isInstalled) {
       widget.onLaunchGame(g);
-    } else if (dl != null &&
+      return;
+    }
+    if (dl != null &&
         dl.status != DownloadStatus.completed &&
         dl.status != DownloadStatus.failed) {
+      if (dl.status == DownloadStatus.paused ||
+          dl.status == DownloadStatus.waitingNetwork) {
+        widget.downloadManager.resume(g.id);
+      }
       widget.onOpenDownloads();
-    } else if (g.isDownloadable) {
-      widget.downloadManager.enqueueGame(g);
-      widget.onOpenDownloads();
-    } else {
-      widget.onOpenSourcesSettings();
+      return;
+    }
+    try {
+      if (g.hasBrokenSource ||
+          (dl?.status == DownloadStatus.failed && dl?.url == g.downloadUrl)) {
+        final source =
+            await _chooseSource(g, g.hasBrokenSource ? null : dl?.errorMessage);
+        if (source == null || !mounted) return;
+        if (source.isNotEmpty) {
+          g = await widget.catalogService.replaceGameLink(g, source);
+        }
+      }
+      if (!mounted) return;
+      if (!g.isDownloadable) {
+        widget.onOpenSourcesSettings();
+        return;
+      }
+      await widget.downloadManager.enqueueGame(g);
+      if (mounted) widget.onOpenDownloads();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('İndirme başlatılamadı: $error')));
+      }
     }
   }
 
@@ -550,7 +644,9 @@ class _StoreViewState extends State<StoreView> {
                                             ? 'İndirmeleri Aç'
                                             : g.isDownloadable
                                                 ? 'Kütüphaneye Ekle ve Yükle'
-                                                : 'Kaynakları Aç'))),
+                                                : g.hasBrokenSource
+                                                    ? 'Kaynağı değiştir'
+                                                    : 'Kaynakları Aç'))),
                           ])))),
         ]));
   }
@@ -648,8 +744,13 @@ class _StoreVitrinCardState extends State<_StoreVitrinCard> {
 
     Color ctaColor = ExonColors.accentText;
     IconData ctaIcon = Icons.download;
-    String ctaText =
-        widget.game.isDownloadable ? 'İndir ve Yükle' : 'Kaynakları Aç';
+    String ctaText = widget.game.hasBrokenSource
+        ? 'Kaynağı değiştir'
+        : t?.status == DownloadStatus.failed
+            ? 'Yeniden dene / kaynak değiştir'
+            : widget.game.isDownloadable
+                ? 'İndir ve Yükle'
+                : 'Kaynakları Aç';
     if (widget.game.isInstalled) {
       ctaColor = ExonColors.ok;
       ctaIcon = Icons.play_arrow;

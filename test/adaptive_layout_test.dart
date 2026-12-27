@@ -1,3 +1,4 @@
+import 'package:exoncore/ui/app_shell.dart';
 import 'dart:io';
 import 'package:exoncore/ui/in_game_overlay.dart';
 import 'package:exoncore/ui/download_drawer.dart';
@@ -176,6 +177,15 @@ void main() {
             onOpenSourcesSettings: () {}),
         ControllersView(controllerService: controllers),
       ];
+      await tester.pumpWidget(MaterialApp(
+          theme: ExonTheme.build(),
+          home: Scaffold(
+              body: CorePreparationView(
+                  spec: PlatformCatalog.byPlatform(ExonPlatform.nes),
+                  downloads: downloads))));
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.text('1. Bileşen indiriliyor'), findsOneWidget);
+      expect(tester.takeException(), isNull);
       for (final screen in screens) {
         await tester.pumpWidget(MaterialApp(
             theme: ExonTheme.build(), home: Scaffold(body: screen)));
@@ -213,6 +223,42 @@ void main() {
           expect(catalog.query.hasActiveFilters, isFalse);
         }
       }
+      final broken = StoreCatalogService()
+        ..seedBuiltInShowcase(const [
+          GameEntry(
+              id: 'arcade_captcomm',
+              title: 'Captain Commando',
+              platform: ExonPlatform.arcade,
+              genre: 'Arcade',
+              year: 1991,
+              sizeBytes: 7529,
+              fileName: 'captcomm.zip',
+              originalDescription: 'Test',
+              downloadUrl:
+                  'https://archive.org/download/cadillacs-and-dinosaurs-world-930201/captcomm.zip')
+        ]);
+      await tester.pumpWidget(MaterialApp(
+          theme: ExonTheme.build(),
+          home: Scaffold(
+              body: StoreView(
+                  catalogService: broken,
+                  profileService: profiles,
+                  downloadManager: downloads,
+                  mediaService: MediaMetadataService(paths: paths),
+                  languageCode: 'tr',
+                  onLaunchGame: (_) {},
+                  onOpenDownloads: () {},
+                  onOpenSourcesSettings: () {}))));
+      await tester.pumpAndSettle();
+      final replace = find.text('Kaynağı değiştir').first;
+      await tester.ensureVisible(replace);
+      await tester.pumpAndSettle();
+      await tester.tap(replace);
+      await tester.pumpAndSettle();
+      expect(find.text('Bağlantıdan indir'), findsOneWidget);
+      expect(find.text('Steam bağlantısını kopyala'), findsOneWidget);
+      await tester.tap(find.text('Kapat'));
+      await tester.pumpAndSettle();
       if (size.width == 1920) {
         catalog.seedBuiltInShowcase(const [
           GameEntry(

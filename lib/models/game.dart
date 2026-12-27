@@ -109,7 +109,26 @@ class GameEntry {
   final bool isInstalled;
   final GameMediaCache media;
 
-  bool get isDownloadable => downloadUrl != null && downloadUrl!.isNotEmpty;
+  // This collection contains archived browser challenge pages with ZIP names.
+  // Match its exact file sizes so replacement uploads and other sets still work.
+  bool get hasBrokenSource {
+    final url = Uri.tryParse(downloadUrl ?? '');
+    return url?.host == 'archive.org' &&
+        url!.path
+            .startsWith('/download/cadillacs-and-dinosaurs-world-930201/') &&
+        const {6159, 6922, 8548, 7794, 5107, 8757, 7529, 6586, 7808, 6214, 6862}
+            .contains(sizeBytes);
+  }
+
+  bool get isDownloadable =>
+      downloadUrl != null && downloadUrl!.isNotEmpty && !hasBrokenSource;
+  String? get officialStoreUrl => platform != ExonPlatform.arcade
+      ? null
+      : switch (title.toLowerCase()) {
+          'captain commando' => 'https://store.steampowered.com/app/1556718/',
+          'the punisher' => 'https://store.steampowered.com/app/2634890/',
+          _ => null
+        };
 
   /// Dil Turkce ise ceviriyi, yoksa sessizce orijinal metni dondurur.
   String descriptionForLocale(String langCode) {

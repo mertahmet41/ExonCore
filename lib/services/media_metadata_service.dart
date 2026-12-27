@@ -123,7 +123,7 @@ class MediaMetadataService {
           'https://api.github.com/repos/libretro-thumbnails/$repo/git/trees/master?recursive=1',
         ),
         headers: const <String, String>{
-          'User-Agent': 'ExonCore/0.2.2 (MediaIndex)',
+          'User-Agent': 'ExonCore/0.2.3 (MediaIndex)',
           'Accept': 'application/vnd.github+json',
         },
       ).timeout(const Duration(seconds: 12));
@@ -160,7 +160,8 @@ class MediaMetadataService {
     if (repo == null) return null;
     final List<String> paths = await _loadRepoIndex(repo);
     if (paths.isEmpty) return null;
-    final String target = _normMatchKey(title);
+    final key = _normMatchKey(title);
+    final target = key == 'gangdishaoniantraysiach' ? 'traysia' : key;
     if (target.length < 2) return null;
 
     String? bestExact;
@@ -362,6 +363,17 @@ class MediaMetadataService {
         localCover = await _downloadIfReachable(indexedCover, coverFile);
       }
     }
+    // Archive software items often include an actual cover screenshot.
+    final origin = Uri.tryParse(game.downloadUrl ?? '');
+    if (localCover == null &&
+        origin?.host == 'archive.org' &&
+        origin!.pathSegments.length == 3 &&
+        origin.pathSegments.first == 'download' &&
+        p.basenameWithoutExtension(origin.pathSegments.last).toLowerCase() ==
+            p.basenameWithoutExtension(origin.pathSegments[1]).toLowerCase()) {
+      localCover = await _downloadIfReachable(
+          origin.resolve('00_coverscreenshot.png').toString(), coverFile);
+    }
     if (localCover == null) {
       for (final String url in _candidateBoxartUrls(game)) {
         if (url == game.coverUrl) continue;
@@ -401,8 +413,8 @@ class MediaMetadataService {
     }
 
     return GameMediaCache(
-      localCoverPath: localCover,
-      localHeroPath: localHero,
+      localCoverPath: localCover ?? localHero,
+      localHeroPath: localHero ?? localCover,
       localVideoPath: localVideo,
       translatedDescriptionTr: trDesc,
       developer: game.developer,
@@ -465,7 +477,7 @@ class MediaMetadataService {
       final http.Response res = await _http.get(
         Uri.parse(url),
         headers: const <String, String>{
-          'User-Agent': 'ExonCore/0.2.2 (MediaCache)',
+          'User-Agent': 'ExonCore/0.2.3 (MediaCache)',
         },
       ).timeout(const Duration(seconds: 8));
       if (res.statusCode >= 200 &&

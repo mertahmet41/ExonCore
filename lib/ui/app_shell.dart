@@ -10,6 +10,7 @@ import '../config/build_target.dart';
 import '../i18n/app_strings.dart';
 import '../input/dpad_navigation.dart';
 import '../models/download_task.dart';
+import 'widgets/exon_motion.dart';
 import '../models/game.dart';
 import '../models/platform_core.dart';
 import '../models/profile.dart';
@@ -119,7 +120,7 @@ class _ExonAppShellState extends State<ExonAppShell> {
   GameEntry? _runningGame;
   String _runningSavePath = '';
   String? _launchError;
-  String? _preparingCoreLabel;
+  PlatformSpec? _preparingCore;
   String? _librarySelectedId;
   ExonPlatform? _libraryPlatformFilter;
   SettingsSection _settingsSection = SettingsSection.general;
@@ -236,8 +237,8 @@ class _ExonAppShellState extends State<ExonAppShell> {
       });
     } finally {
       _launching = false;
-      if (mounted && _preparingCoreLabel != null) {
-        setState(() => _preparingCoreLabel = null);
+      if (mounted && _preparingCore != null) {
+        setState(() => _preparingCore = null);
       }
     }
   }
@@ -248,7 +249,7 @@ class _ExonAppShellState extends State<ExonAppShell> {
         await widget.coreManager.isCoreInstalled(game.platform);
     if (!mounted) return;
     if (!alreadyReady) {
-      setState(() => _preparingCoreLabel = spec.coreDisplayName);
+      setState(() => _preparingCore = spec);
     }
 
     if (!alreadyReady && !widget.settingsService.settings.autoCoreDownload) {
@@ -257,10 +258,7 @@ class _ExonAppShellState extends State<ExonAppShell> {
     }
     final File? coreFile =
         await widget.coreManager.ensureCoreReady(game.platform);
-    if (mounted && _preparingCoreLabel != null) {
-      setState(() => _preparingCoreLabel = null);
-    }
-
+    if (!mounted) return;
     final String profileId =
         widget.profileService.activeProfileId ?? 'default_profile';
     final Directory saveDir =
@@ -552,42 +550,11 @@ class _ExonAppShellState extends State<ExonAppShell> {
                       _buildLegendBar(strings),
                   ],
                 ),
-                if (_preparingCoreLabel != null)
+                if (_preparingCore != null)
                   Positioned.fill(
-                    child: ColoredBox(
-                      color: const Color(0xF008090B),
-                      child: Center(
-                        child: SizedBox(
-                          width: 420,
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: <Widget>[
-                              const CircularProgressIndicator(
-                                color: ExonColors.accent,
-                              ),
-                              const SizedBox(height: 24),
-                              const Text(
-                                'Sistem Cekirdegi Hazirlaniyor...',
-                                style: TextStyle(
-                                  fontSize: 20,
-                                  fontWeight: FontWeight.w700,
-                                  color: ExonColors.textPrimary,
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              Text(
-                                '$_preparingCoreLabel indiriliyor ve kuruluyor. Bu islem yalnizca ilk acilista yapilir.',
-                                textAlign: TextAlign.center,
-                                style: const TextStyle(
-                                  color: ExonColors.textSecondary,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
+                      child: CorePreparationView(
+                          spec: _preparingCore!,
+                          downloads: widget.downloadManager)),
               ],
             ),
           ),
@@ -1021,5 +988,104 @@ class _ExonAppShellState extends State<ExonAppShell> {
           onGoToControllers: () => setState(() => _tabIndex = 4),
         );
     }
+  }
+}
+
+class CorePreparationView extends StatelessWidget {
+  const CorePreparationView(
+      {super.key, required this.spec, required this.downloads});
+  final PlatformSpec spec;
+  final DownloadManager downloads;
+  @override
+  Widget build(BuildContext context) {
+    return ExonEntrance(
+        from: Offset.zero,
+        duration: const Duration(milliseconds: 200),
+        child: ColoredBox(
+            color: const Color(0xF008090B),
+            child: Center(
+                child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(18),
+                    child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 480),
+                        child:
+                            Column(mainAxisSize: MainAxisSize.min, children: [
+                          ExonLoop(
+                              duration: const Duration(milliseconds: 900),
+                              builder: (value, child) => Transform.rotate(
+                                  angle: value * 6.28318530718 - 0.7853981634,
+                                  child: child),
+                              child: const SizedBox.square(
+                                  dimension: 51.2,
+                                  child: CircularProgressIndicator(
+                                      value: .25,
+                                      backgroundColor: ExonColors.line,
+                                      strokeWidth: 3,
+                                      color: ExonColors.accent))),
+                          const SizedBox(height: 24),
+                          const Text('Sistem Çekirdeği Hazırlanıyor...',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                  fontSize: 20.8,
+                                  fontWeight: FontWeight.w700,
+                                  color: ExonColors.textPrimary)),
+                          const SizedBox(height: 8),
+                          Text(
+                              '${spec.name} için gerekli bileşen (yaklaşık ${spec.coreSizeMb} MB) otomatik indiriliyor. Bu işlem yalnızca ilk açılışta yapılır.',
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                  fontSize: 13.76,
+                                  color: ExonColors.textSecondary)),
+                          const SizedBox(height: 22),
+                          AnimatedBuilder(
+                              animation: downloads,
+                              builder: (_, __) {
+                                final task = downloads
+                                    .taskById('core_${spec.platform.name}');
+                                final step = switch (task?.status) {
+                                  DownloadStatus.verifying ||
+                                  DownloadStatus.extracting =>
+                                    1,
+                                  DownloadStatus.completed => 2,
+                                  _ => 0
+                                };
+                                const labels = [
+                                  '1. Bileşen indiriliyor',
+                                  '2. Doğrulanıyor',
+                                  '3. Başlatılıyor'
+                                ];
+                                final value = task?.progress ?? 0;
+                                return Column(children: [
+                                  DownloadStripes(
+                                      progress: value,
+                                      child: LinearProgressIndicator(
+                                          value: task == null ||
+                                                  task.totalBytes == 0
+                                              ? null
+                                              : value,
+                                          minHeight: 4.8,
+                                          color: ExonColors.accent,
+                                          backgroundColor: ExonColors.line)),
+                                  const SizedBox(height: 13),
+                                  Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.spaceBetween,
+                                      children: [
+                                        for (int i = 0; i < labels.length; i++)
+                                          Flexible(
+                                              child: Text(labels[i],
+                                                  style: TextStyle(
+                                                      fontSize: 11.5,
+                                                      color: i < step
+                                                          ? ExonColors.ok
+                                                          : i == step
+                                                              ? ExonColors
+                                                                  .textPrimary
+                                                              : ExonColors
+                                                                  .textMuted)))
+                                      ])
+                                ]);
+                              })
+                        ]))))));
   }
 }

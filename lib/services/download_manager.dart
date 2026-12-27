@@ -57,6 +57,11 @@ class DownloadManager extends ChangeNotifier {
       throw const FormatException('Geçersiz oyun dosyası.');
     }
     final DownloadTask? existing = taskById(game.id);
+    if (existing?.status == DownloadStatus.waitingNetwork ||
+        existing?.status == DownloadStatus.paused) {
+      resume(game.id);
+      return taskById(game.id)!;
+    }
     if (existing != null &&
         existing.status != DownloadStatus.failed &&
         (existing.status != DownloadStatus.completed ||
@@ -248,6 +253,41 @@ class DownloadManager extends ChangeNotifier {
     }
   }
 
+  Future<http.StreamedResponse> _openDownload(
+      DownloadTask task, int offset, _ActiveTransfer transfer) async {
+    final url = Uri.parse(task.url);
+    for (int attempt = 0;; attempt++) {
+      if (attempt > 0) {
+        await Future<void>.delayed(Duration(milliseconds: 400 * attempt));
+      }
+      if (transfer.cancelled) {
+        throw const HttpException('İndirme iptal edildi.');
+      }
+      final request = http.Request('GET', url);
+      request.headers[HttpHeaders.acceptEncodingHeader] = 'identity';
+      request.headers[HttpHeaders.userAgentHeader] =
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ExonCore/0.2.3';
+      if (offset > 0) {
+        request.headers[HttpHeaders.rangeHeader] = 'bytes=$offset-';
+      }
+      try {
+        final response =
+            await _http.send(request).timeout(const Duration(seconds: 30));
+        if (attempt >= 2 ||
+            !const {408, 500, 502, 503, 504}.contains(response.statusCode)) {
+          return response;
+        }
+        await response.stream.listen((_) {}).cancel();
+      } on http.ClientException {
+        if (attempt >= 2) rethrow;
+      } on TimeoutException {
+        if (attempt >= 2) rethrow;
+      } on SocketException {
+        if (attempt >= 2) rethrow;
+      }
+    }
+  }
+
   Future<void> _runTransfer(DownloadTask initial) async {
     final _ActiveTransfer transfer = _ActiveTransfer();
     _active[initial.id] = transfer;
@@ -268,14 +308,6 @@ class DownloadManager extends ChangeNotifier {
       }
       await sourceFile.writeAsString(fingerprint);
       if (transfer.cancelled) return;
-      final http.Request req = http.Request('GET', Uri.parse(initial.url));
-      req.headers[HttpHeaders.acceptEncodingHeader] = 'identity';
-      req.headers[HttpHeaders.userAgentHeader] =
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ExonCore/0.2.2';
-      if (existingBytes > 0) {
-        req.headers[HttpHeaders.rangeHeader] = 'bytes=$existingBytes-';
-      }
-
       _updateTask(
         initial.id,
         (DownloadTask t) => t.copyWith(
@@ -285,8 +317,7 @@ class DownloadManager extends ChangeNotifier {
         ),
       );
 
-      final http.StreamedResponse resp =
-          await _http.send(req).timeout(const Duration(seconds: 30));
+      final resp = await _openDownload(initial, existingBytes, transfer);
 
       if (transfer.cancelled) {
         await resp.stream.listen((_) {}).cancel();
@@ -624,18 +655,31 @@ class DownloadManager extends ChangeNotifier {
       }
       ArchiveFile? consoleRomEntry;
       ExonPlatform? detectedConsolePlatform;
-      for (final ArchiveFile entry in archive) {
-        if (!entry.isFile) continue;
+      final candidates = archive.files
+          .where((e) =>
+              e.isFile &&
+              e.size > 0 &&
+              !e.name.startsWith('__MACOSX/') &&
+              !p.basename(e.name).startsWith('.'))
+          .toList();
+      // Prefer a matching console image, especially a CUE before its track files.
+      final preferred = candidates.where((e) =>
+          PlatformCatalog.detectFromFilename(e.name)?.platform ==
+          initialPlatform);
+      for (final ArchiveFile entry in [...preferred, ...candidates]) {
         final String name = p.basename(entry.name);
         if (!StoreCatalogService.validName(name)) continue;
-        if (initialPlatform == ExonPlatform.genesis &&
-            name.toLowerCase().endsWith('.bin')) {
+        if (name.toLowerCase().endsWith('.bin') &&
+            const {ExonPlatform.atari, ExonPlatform.gba, ExonPlatform.genesis}
+                .contains(initialPlatform)) {
           consoleRomEntry = entry;
-          detectedConsolePlatform = ExonPlatform.genesis;
+          detectedConsolePlatform = initialPlatform;
           break;
         }
         final PlatformSpec? spec = PlatformCatalog.detectFromFilename(name);
-        if (spec != null && spec.platform != ExonPlatform.arcade) {
+        if (spec != null &&
+            spec.platform != ExonPlatform.arcade &&
+            StoreCatalogService.accepts(name, spec.platform)) {
           if (spec.platform == ExonPlatform.psp &&
               initialPlatform != ExonPlatform.psp) {
             throw const FormatException(
@@ -650,8 +694,16 @@ class DownloadManager extends ChangeNotifier {
       if (consoleRomEntry != null && detectedConsolePlatform != null) {
         final Directory realDir = _paths.romsDirFor(detectedConsolePlatform);
         await realDir.create(recursive: true);
-        final String outPath =
-            p.join(realDir.path, p.basename(consoleRomEntry.name));
+        var outputName = p.basename(consoleRomEntry.name);
+        if (outputName.toLowerCase().endsWith('.bin')) {
+          if (detectedConsolePlatform == ExonPlatform.atari) {
+            outputName = p.setExtension(outputName, '.a26');
+          }
+          if (detectedConsolePlatform == ExonPlatform.gba) {
+            outputName = p.setExtension(outputName, '.gba');
+          }
+        }
+        final String outPath = p.join(realDir.path, outputName);
         if (p.extension(outPath).toLowerCase() == '.cue') {
           await _extractDiscTracks(archive, consoleRomEntry, realDir);
         }

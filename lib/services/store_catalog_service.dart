@@ -188,7 +188,7 @@ class StoreCatalogService extends ChangeNotifier {
 
   static const Map<String, String> _headers = <String, String>{
     'User-Agent':
-        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ExonCore/0.2.2 (ConsoleShell)',
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ExonCore/0.2.3 (ConsoleShell)',
     'Accept': '*/*',
   };
 
@@ -416,6 +416,13 @@ class StoreCatalogService extends ChangeNotifier {
   }
 
   /// Diskteki kayitli kaynaklari, katalog oyunlarini ve yerel /roms/{platform}/ dosyalarini yukler.
+  static bool _isDosItem(String path) =>
+      RegExp(r'[-_/]e-?xo-?dos(?:/|$)', caseSensitive: false).hasMatch(path);
+  static bool _arcadeItem(Uri? origin, String name) =>
+      origin?.host == 'archive.org' &&
+      origin!.path.contains('cadillacs-and-dinosaurs-1993-beat-em-up-arcade') &&
+      name.toLowerCase() == 'dino.zip';
+
   Future<void> loadPersisted() async {
     _sources.clear();
     _games.clear();
@@ -438,10 +445,19 @@ class StoreCatalogService extends ChangeNotifier {
             jsonDecode(await cf.readAsString()) as List<dynamic>;
         for (final dynamic item in list) {
           final Map<String, dynamic> m = item as Map<String, dynamic>;
-          final ExonPlatform plat = ExonPlatform.values.firstWhere(
-            (ExonPlatform e) => e.name == m['platform'],
-            orElse: () => ExonPlatform.nes,
-          );
+          final origin = Uri.tryParse(m['downloadUrl'] as String? ?? '');
+          if (origin?.host == 'archive.org' &&
+              _isDosItem(origin!.path) &&
+              m['localRomPath'] == null) {
+            continue;
+          }
+          final ExonPlatform plat =
+              _arcadeItem(origin, m['fileName'] as String? ?? '')
+                  ? ExonPlatform.arcade
+                  : ExonPlatform.values.firstWhere(
+                      (ExonPlatform e) => e.name == m['platform'],
+                      orElse: () => ExonPlatform.nes,
+                    );
           if (!validName(m['id'] as String? ?? '') ||
               !accepts(m['fileName'] as String? ?? '', plat)) {
             continue;
@@ -518,7 +534,8 @@ class StoreCatalogService extends ChangeNotifier {
     }
 
     await scanLocalRoms();
-    _games.removeWhere((g) => !g.isInstalled && !g.isDownloadable);
+    _games.removeWhere(
+        (g) => !g.isInstalled && !g.isDownloadable && !g.hasBrokenSource);
     _deduplicateGames();
     notifyListeners();
   }
@@ -543,7 +560,7 @@ class StoreCatalogService extends ChangeNotifier {
           final reason = await _archiveIssue(ent, spec.platform);
           if (reason != null) {
             _games.removeWhere((game) =>
-                game.localRomPath == ent.path && !game.isDownloadable);
+                game.localRomPath == ent.path && game.downloadUrl == null);
             for (int i = 0; i < _games.length; i++) {
               if (_games[i].localRomPath == ent.path) {
                 _games[i] = _games[i].copyWith(isInstalled: false);
@@ -767,6 +784,29 @@ class StoreCatalogService extends ChangeNotifier {
     notifyListeners();
   }
 
+  bool _starterAttempted = false;
+  Future<void> ensureStarterCatalog() async {
+    if (_starterAttempted ||
+        isScanning ||
+        _paths == null ||
+        _games.any((g) =>
+            g.isDownloadable &&
+            Uri.tryParse(g.downloadUrl!)?.host != 'archive.org')) {
+      return;
+    }
+    _starterAttempted = true;
+    for (final repo in ['nes', 'snes']) {
+      try {
+        final count = await importFromUrl(retroBrewsUrl(repo),
+            forcedPlatform: retroBrews[repo]);
+        if (count > 0) return;
+      } catch (error) {
+        _log('Hazır katalog yüklenemedi: $error', 'err');
+      }
+    }
+    _starterAttempted = false;
+  }
+
   List<GameEntry> filteredGames([StoreQuery? override]) {
     final StoreQuery q = override ?? _query;
     final String needle = q.searchText.trim().toLowerCase();
@@ -804,8 +844,7 @@ class StoreCatalogService extends ChangeNotifier {
 
     switch (q.sortBy) {
       case StoreSortBy.popularity:
-        out.sort(
-            (GameEntry a, GameEntry b) => b.popularity.compareTo(a.popularity));
+        break;
       case StoreSortBy.recent:
         return out.reversed.toList();
       case StoreSortBy.newestYear:
@@ -813,7 +852,59 @@ class StoreCatalogService extends ChangeNotifier {
       case StoreSortBy.titleAsc:
         out.sort((GameEntry a, GameEntry b) => a.title.compareTo(b.title));
     }
+    if (q.sortBy == StoreSortBy.popularity) {
+      // Keep playable entries ahead of known broken or unverified imports.
+      int rank(GameEntry g) => g.isInstalled
+          ? 0
+          : g.hasBrokenSource
+              ? 3
+              : Uri.tryParse(g.downloadUrl ?? '')?.host == 'archive.org'
+                  ? 2
+                  : 1;
+      out.sort((a, b) {
+        final bySource = rank(a).compareTo(rank(b));
+        return bySource == 0 ? b.popularity.compareTo(a.popularity) : bySource;
+      });
+    }
     return out;
+  }
+
+  Future<GameEntry> replaceGameLink(GameEntry game, String input) async {
+    final url = webUrl(Uri(), input);
+    if (url == null || !accepts(fileForUrl(url), game.platform)) {
+      throw const FormatException(
+          'Bu platforma uygun doğrudan bir oyun dosyası bağlantısı girin.');
+    }
+    final index = _games.indexWhere((g) => g.id == game.id);
+    if (index < 0 ||
+        _games[index].isInstalled ||
+        url.toString() == game.downloadUrl) {
+      throw const FormatException('Farklı bir kaynak seçin.');
+    }
+    final g = _games[index];
+    final replacement = GameEntry(
+        id: g.id,
+        title: g.title,
+        platform: g.platform,
+        genre: g.genre,
+        year: g.year,
+        sizeBytes: 0,
+        fileName: game.platform == ExonPlatform.arcade &&
+                g.fileName.toLowerCase().endsWith('.zip') &&
+                fileForUrl(url).toLowerCase().endsWith('.zip')
+            ? g.fileName
+            : fileForUrl(url),
+        originalDescription: g.originalDescription,
+        developer: g.developer,
+        tags: g.tags,
+        popularity: g.popularity,
+        coverUrl: g.coverUrl,
+        heroUrl: g.heroUrl,
+        media: g.media,
+        previewVideoUrl: g.previewVideoUrl,
+        downloadUrl: url.toString());
+    await updateGameEntry(replacement);
+    return replacement;
   }
 
   /// Archive.org, JSON katalog veya herhangi bir HTML ROM dizin sitesini tarar.
@@ -946,7 +1037,10 @@ class StoreCatalogService extends ChangeNotifier {
         (decoded['metadata'] as Map<String, dynamic>?) ?? <String, dynamic>{};
     final String metaTitle = decodeHtmlEntities(_asText(meta['title']));
     final String metaDesc = decodeHtmlEntities(_asText(meta['description']));
-    if (isUnsupportedPlatformNoise('$metaTitle $metaDesc')) return 0;
+    if (_isDosItem(identifier) ||
+        isUnsupportedPlatformNoise('$metaTitle $metaDesc')) {
+      return 0;
+    }
     final String metaCreator = decodeHtmlEntities(_asText(meta['creator']));
     final int? metaYear = _extractYear(_asText(meta['date'])) ??
         _extractYear(_asText(meta['year']));
@@ -971,7 +1065,7 @@ class StoreCatalogService extends ChangeNotifier {
     final art = oneGame
         ? names
             .where((n) =>
-                RegExp(r'(cover|screenshot).*\.(png|jpg|jpeg)$',
+                RegExp(r'(cover|screenshot|flyer).*\.(png|jpg|jpeg)$',
                         caseSensitive: false)
                     .hasMatch(n) &&
                 !n.contains('_thumb'))
@@ -987,9 +1081,11 @@ class StoreCatalogService extends ChangeNotifier {
           f['source'] == 'derivative') {
         continue;
       }
-      final ExonPlatform? plat = forcedPlatform ??
-          detectPlatformSmart(name,
-              contextUrl: '${sourceUri.toString()} $metaTitle $metaDesc');
+      final ExonPlatform? plat = _arcadeItem(sourceUri, name)
+          ? ExonPlatform.arcade
+          : forcedPlatform ??
+              detectPlatformSmart(name,
+                  contextUrl: '${sourceUri.toString()} $metaTitle $metaDesc');
       if (plat == null || !accepts(p.posix.basename(name), plat)) continue;
       final PlatformSpec spec = PlatformCatalog.byPlatform(plat);
       final String title = decodeHtmlEntities(cleanRomTitle(name));
@@ -997,18 +1093,23 @@ class StoreCatalogService extends ChangeNotifier {
 
       final String id = _buildGameId(spec.dirName, title);
       final String canonKey = '${plat.name}:${canonicalTitleKey(title)}';
-      if (_games.any((GameEntry g) =>
+      final index = _games.indexWhere((g) =>
           g.id == id ||
-          '${g.platform.name}:${canonicalTitleKey(g.title)}' == canonKey)) {
+          '${g.platform.name}:${canonicalTitleKey(g.title)}' == canonKey);
+      if (index >= 0 &&
+          (_games[index].isInstalled ||
+              !_games[index].hasBrokenSource ||
+              identifier == 'cadillacs-and-dinosaurs-world-930201')) {
         continue;
       }
-
+      final previous = index < 0 ? null : _games.removeAt(index);
       final int size = int.tryParse('${f['size'] ?? 0}') ?? 0;
       final String encodedPath =
           name.split('/').map(Uri.encodeComponent).join('/');
       _games.add(
         GameEntry(
-          id: id,
+          id: previous?.id ?? id,
+          media: previous?.media ?? const GameMediaCache(),
           title: title,
           platform: plat,
           genre: metaGenre,
@@ -1155,10 +1256,11 @@ class StoreCatalogService extends ChangeNotifier {
             canonicalTitleKey(prev.title) != canonicalTitleKey(title)) {
           continue;
         }
-        if (base.host == 'archive.org' ||
-            base.host == 'buildbot.libretro.com' ||
-            (base.host == 'raw.githubusercontent.com' &&
-                base.path.startsWith('/retrobrews/'))) {
+        if (!prev.hasBrokenSource &&
+            (base.host == 'archive.org' ||
+                base.host == 'buildbot.libretro.com' ||
+                (base.host == 'raw.githubusercontent.com' &&
+                    base.path.startsWith('/retrobrews/')))) {
           continue;
         }
         id = prev.id;
@@ -1263,6 +1365,7 @@ class StoreCatalogService extends ChangeNotifier {
       }
     }
     if (_games.any((g) =>
+        (g.isInstalled || g.isDownloadable) &&
         (platform == null || g.platform == platform) &&
         g.title.toLowerCase().contains(text.trim().toLowerCase()))) {
       return added;
