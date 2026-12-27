@@ -32,8 +32,82 @@ class SdlPads {
   late final update = lib
       .lookupFunction<Void Function(), void Function()>('SDL_UpdateGamepads');
   final devices = <int, SdlDevice>{};
+  late final _joysticks = lib.lookupFunction<
+      Pointer<Uint32> Function(Pointer<Int32>),
+      Pointer<Uint32> Function(Pointer<Int32>)>('SDL_GetJoysticks');
+  late final _mapped =
+      lib.lookupFunction<Bool Function(Uint32), bool Function(int)>(
+          'SDL_IsGamepad');
+  late final _openJoy = lib.lookupFunction<Pointer<Void> Function(Uint32),
+      Pointer<Void> Function(int)>('SDL_OpenJoystick');
+  late final _closeJoy = lib.lookupFunction<Void Function(Pointer<Void>),
+      void Function(Pointer<Void>)>('SDL_CloseJoystick');
+  late final _mapJoy = lib.lookupFunction<Bool Function(Uint32, Pointer<Utf8>),
+      bool Function(int, Pointer<Utf8>)>('SDL_SetGamepadMapping');
+  late final _buttons = _counter('Buttons'),
+      _axes = _counter('Axes'),
+      _hats = _counter('Hats');
+  int Function(Pointer<Void>) _counter(String field) => lib.lookupFunction<
+      Int32 Function(Pointer<Void>),
+      int Function(Pointer<Void>)>('SDL_GetNumJoystick$field');
+
+  static String? fallback(int buttons, int axes, int hats) {
+    if (buttons < 2) return null;
+    const keys = [
+      'a',
+      'b',
+      'x',
+      'y',
+      'leftshoulder',
+      'rightshoulder',
+      'back',
+      'start',
+      'leftstick',
+      'rightstick',
+      'lefttrigger',
+      'righttrigger',
+      'guide'
+    ];
+    return [
+      '00000000000000000000000000000000',
+      '*',
+      for (int i = 0; i < buttons && i < keys.length; i++) '${keys[i]}:b$i',
+      if (hats > 0) 'dpup:h0.1,dpright:h0.2,dpdown:h0.4,dpleft:h0.8',
+      if (axes >= 2) 'leftx:a0,lefty:a1',
+      ''
+    ].join(',');
+  }
+
+  void _includeJoysticks(Pointer<Int32> count) {
+    final ids = _joysticks(count);
+    if (ids == nullptr) return;
+    try {
+      for (int i = 0; i < count.value; i++) {
+        final id = ids[i];
+        if (_mapped(id)) continue;
+        final joy = _openJoy(id);
+        if (joy == nullptr) continue;
+        try {
+          final mapping = fallback(_buttons(joy), _axes(joy), _hats(joy));
+          if (mapping == null) continue;
+          final ptr = mapping.toNativeUtf8();
+          try {
+            _mapJoy(id, ptr);
+          } finally {
+            malloc.free(ptr);
+          }
+        } finally {
+          _closeJoy(joy);
+        }
+      }
+    } finally {
+      _free(ids.cast());
+    }
+  }
+
   void scan() {
     final count = calloc<Int32>();
+    _includeJoysticks(count);
     final list = _list(count);
     try {
       final connected = {

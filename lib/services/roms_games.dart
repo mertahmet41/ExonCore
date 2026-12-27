@@ -4,13 +4,18 @@ import 'package:http/http.dart' as http;
 import '../models/platform_core.dart';
 
 class WebSystem {
-  const WebSystem(this.slug, this.name);
+  const WebSystem(this.slug, this.name, [this.count = 0]);
+  final int count;
   final String slug, name;
   ExonPlatform? get platform => switch (slug) {
         'nintendo' => ExonPlatform.nes,
         'super-nintendo' => ExonPlatform.snes,
         'gameboy' || 'gameboy-color' || 'gameboy-advance' => ExonPlatform.gba,
-        'sega-genesis' => ExonPlatform.genesis,
+        'sega-genesis' ||
+        'sega-master-system' ||
+        'game-gear' ||
+        'sega-sg1000' =>
+          ExonPlatform.genesis,
         'playstation' => ExonPlatform.ps1,
         'playstation-portable' => ExonPlatform.psp,
         'commodore-64' => ExonPlatform.c64,
@@ -38,7 +43,7 @@ class RomsGames {
         const ['romsgames.net', 'downloadroms.io']
             .any((domain) => host == domain || host.endsWith('.$domain')) &&
         (uri.queryParameters.containsKey('attach') ||
-            RegExp(r'\.(zip|nes|gba|gbc|gb|smc|sfc|md|a26|iso|chd)$',
+            RegExp(r'\.(zip|nes|gba|gbc|gb|smc|sfc|md|gg|sg|sms|a26|iso|chd)$',
                     caseSensitive: false)
                 .hasMatch(uri.path));
   }
@@ -46,111 +51,112 @@ class RomsGames {
   static final root = Uri.https(host, '/roms/');
   // Offline platform index from https://www.romsgames.net/roms/
   static const packaged = <WebSystem>[
-    WebSystem('nintendo-ds', 'Nintendo DS'),
-    WebSystem('playstation-portable', 'Playstation Portable'),
-    WebSystem('gameboy-advance', 'Gameboy Advance'),
-    WebSystem('playstation-2', 'Playstation 2'),
-    WebSystem('super-nintendo', 'Super Nintendo'),
-    WebSystem('gamecube', 'GameCube'),
-    WebSystem('nintendo-wii', 'Nintendo Wii'),
-    WebSystem('playstation', 'Playstation'),
-    WebSystem('nintendo-64', 'Nintendo 64'),
-    WebSystem('nintendo', 'Nintendo'),
-    WebSystem('sega-genesis', 'SEGA Genesis'),
-    WebSystem('gameboy-color', 'Gameboy Color'),
-    WebSystem('gameboy', 'Gameboy'),
-    WebSystem('dreamcast', 'Dreamcast'),
-    WebSystem('microsoft-xbox', 'Microsoft Xbox'),
-    WebSystem('mame-037b11', 'MAME 037b11'),
-    WebSystem('sega-saturn', 'Sega Saturn'),
-    WebSystem('atari-2600', 'Atari 2600'),
-    WebSystem('snk-neo-geo', 'SNK Neo Geo'),
-    WebSystem('zx-spectrum', 'ZX Spectrum'),
-    WebSystem('amiga-500', 'Amiga 500'),
-    WebSystem('sega-master-system', 'Sega Master System'),
-    WebSystem('game-gear', 'Game Gear'),
-    WebSystem('amstrad-cpc', 'Amstrad CPC'),
-    WebSystem('commodore-64', 'Commodore 64'),
-    WebSystem('turbografx-16', 'TurboGrafx-16'),
-    WebSystem('capcom-play-system', 'Capcom Play System'),
-    WebSystem('atari-800', 'Atari 800'),
-    WebSystem('capcom-play-system-2', 'Capcom Play System 2'),
-    WebSystem('apple-ii', 'Apple II'),
-    WebSystem('sega-32x', 'Sega 32X'),
-    WebSystem('colecovision', 'ColecoVision'),
-    WebSystem('atari-7800-prosystem', 'Atari 7800 ProSystem'),
-    WebSystem('msx-computer', 'MSX Computer'),
-    WebSystem('wonderswan', 'WonderSwan'),
-    WebSystem('nintendo-virtual-boy', 'Nintendo Virtual Boy'),
-    WebSystem('nintendo-famicom-disk-system', 'Nintendo Famicom Disk System'),
-    WebSystem('nokia-n-gage', 'Nokia N Gage'),
-    WebSystem('atari-lynx', 'Atari Lynx'),
-    WebSystem('neo-geo-pocket-color', 'Neo Geo Pocket Color'),
-    WebSystem('intellivision', 'Intellivision'),
-    WebSystem('bbc-micro', 'BBC Micro'),
-    WebSystem('atari-5200-supersystem', 'Atari 5200 SuperSystem'),
-    WebSystem('atari-jaguar', 'Atari Jaguar'),
-    WebSystem('atari-st', 'Atari ST'),
-    WebSystem('nintendo-pokemon-mini', 'Nintendo Pokemon Mini'),
-    WebSystem('acorn-electron', 'Acorn Electron'),
-    WebSystem('sega-pico', 'Sega Pico'),
-    WebSystem('capcom-play-system-3', 'Capcom Play System 3'),
-    WebSystem('msx-2', 'MSX-2'),
-    WebSystem('acorn-8-bit', 'Acorn 8 bit'),
-    WebSystem('commodore-vic20', 'Commodore VIC20'),
-    WebSystem('sharp-x68000', 'Sharp X68000'),
-    WebSystem('sega-sg1000', 'Sega SG1000'),
-    WebSystem('apple-ii-gs', 'Apple II GS'),
-    WebSystem('tangerine-oric', 'Tangerine Oric'),
-    WebSystem('magnavox-odyssey-2', 'Magnavox Odyssey 2'),
-    WebSystem('dragon-data-dragon', 'Dragon Data Dragon'),
-    WebSystem('robotron-z1013', 'Robotron Z1013'),
-    WebSystem('gce-vectrex', 'GCE Vectrex'),
-    WebSystem('nintendo-3ds', 'Nintendo 3DS'),
-    WebSystem('colecovision-adam', 'ColecoVision ADAM'),
-    WebSystem('acorn-archimedes', 'Acorn Archimedes'),
-    WebSystem('vtech-v-smile', 'VTech V Smile'),
-    WebSystem('sinclair-zx81', 'Sinclair ZX81'),
-    WebSystem('thomson-mo5', 'Thomson MO5'),
-    WebSystem('neo-geo-pocket', 'Neo Geo Pocket'),
-    WebSystem('miles-gordon-sam-coupe', 'Miles Gordon Sam Coupe'),
-    WebSystem('tiger-game-com', 'Tiger Game Com'),
-    WebSystem('amstrad-gx4000', 'Amstrad GX4000'),
-    WebSystem('watara-supervision', 'Watara Supervision'),
-    WebSystem('tandy-color-computer', 'Tandy Color Computer'),
-    WebSystem('sega-visual-memory-system', 'Sega Visual Memory System'),
-    WebSystem('fairchild-channel-f', 'Fairchild Channel F'),
-    WebSystem('sufami-turbo', 'SuFami Turbo'),
-    WebSystem('z-machine-infocom', 'Z-Machine Infocom'),
-    WebSystem('super-grafx', 'Super Grafx'),
-    WebSystem('camputers-lynx', 'Camputers Lynx'),
-    WebSystem('sharp-mz-700', 'Sharp MZ 700'),
-    WebSystem('memotech-mtx512', 'Memotech MTX512'),
-    WebSystem('emerson-arcadia-2001', 'Emerson Arcadia 2001'),
-    WebSystem('philips-videopac', 'Philips Videopac'),
-    WebSystem('bally-pro-arcade-astrocade', 'Bally Pro Arcade Astrocade'),
-    WebSystem('pel-varazdin-orao', 'Pel Varazdin Orao'),
-    WebSystem('epoch-super-cassette-vision', 'Epoch Super Cassette Vision'),
-    WebSystem('commodore-plus4-c16', 'Commodore Plus4 C16'),
-    WebSystem('gamepark-gp32', 'GamePark GP32'),
-    WebSystem('elektronika-bk', 'Elektronika BK'),
-    WebSystem('vtech-creativision', 'VTech CreatiVision'),
-    WebSystem('commodore-pet', 'Commodore Pet'),
-    WebSystem('mattel-aquarius', 'Mattel Aquarius'),
-    WebSystem('galaksija', 'Galaksija'),
-    WebSystem('funtech-super-acan', 'Funtech Super Acan'),
-    WebSystem('interact-family-computer', 'Interact Family Computer'),
-    WebSystem('entex-adventure-vision', 'Entex Adventure Vision'),
-    WebSystem('hartung-game-master', 'Hartung Game Master'),
-    WebSystem('apple-1', 'Apple 1'),
-    WebSystem('casio-loopy', 'Casio Loopy'),
-    WebSystem('sega-super-control-station', 'Sega Super Control Station'),
-    WebSystem('casio-pv1000', 'Casio PV1000'),
-    WebSystem('commodore-max-machine', 'Commodore Max Machine'),
-    WebSystem('luxor-abc-800', 'Luxor ABC 800'),
-    WebSystem('rca-studio-ii', 'RCA Studio II'),
-    WebSystem('wang-vs', 'Wang VS'),
-    WebSystem('kaypro-ii', 'Kaypro II'),
+    WebSystem('nintendo-ds', 'Nintendo DS', 6195),
+    WebSystem('playstation-portable', 'Playstation Portable', 2207),
+    WebSystem('gameboy-advance', 'Gameboy Advance', 2304),
+    WebSystem('playstation-2', 'Playstation 2', 1718),
+    WebSystem('super-nintendo', 'Super Nintendo', 1594),
+    WebSystem('gamecube', 'GameCube', 600),
+    WebSystem('nintendo-wii', 'Nintendo Wii', 1295),
+    WebSystem('playstation', 'Playstation', 2534),
+    WebSystem('nintendo-64', 'Nintendo 64', 465),
+    WebSystem('nintendo', 'Nintendo', 2578),
+    WebSystem('sega-genesis', 'SEGA Genesis', 1386),
+    WebSystem('gameboy-color', 'Gameboy Color', 863),
+    WebSystem('gameboy', 'Gameboy', 1161),
+    WebSystem('dreamcast', 'Dreamcast', 377),
+    WebSystem('microsoft-xbox', 'Microsoft Xbox', 19),
+    WebSystem('mame-037b11', 'MAME 037b11', 2243),
+    WebSystem('sega-saturn', 'Sega Saturn', 270),
+    WebSystem('atari-2600', 'Atari 2600', 1262),
+    WebSystem('snk-neo-geo', 'SNK Neo Geo', 275),
+    WebSystem('zx-spectrum', 'ZX Spectrum', 5938),
+    WebSystem('amiga-500', 'Amiga 500', 3756),
+    WebSystem('sega-master-system', 'Sega Master System', 358),
+    WebSystem('game-gear', 'Game Gear', 424),
+    WebSystem('amstrad-cpc', 'Amstrad CPC', 5042),
+    WebSystem('commodore-64', 'Commodore 64', 1027),
+    WebSystem('turbografx-16', 'TurboGrafx-16', 701),
+    WebSystem('capcom-play-system', 'Capcom Play System', 157),
+    WebSystem('atari-800', 'Atari 800', 918),
+    WebSystem('capcom-play-system-2', 'Capcom Play System 2', 169),
+    WebSystem('apple-ii', 'Apple II', 1304),
+    WebSystem('sega-32x', 'Sega 32X', 26),
+    WebSystem('colecovision', 'ColecoVision', 304),
+    WebSystem('atari-7800-prosystem', 'Atari 7800 ProSystem', 76),
+    WebSystem('msx-computer', 'MSX Computer', 484),
+    WebSystem('wonderswan', 'WonderSwan', 176),
+    WebSystem('nintendo-virtual-boy', 'Nintendo Virtual Boy', 20),
+    WebSystem(
+        'nintendo-famicom-disk-system', 'Nintendo Famicom Disk System', 159),
+    WebSystem('nokia-n-gage', 'Nokia N Gage', 62),
+    WebSystem('atari-lynx', 'Atari Lynx', 78),
+    WebSystem('neo-geo-pocket-color', 'Neo Geo Pocket Color', 76),
+    WebSystem('intellivision', 'Intellivision', 171),
+    WebSystem('bbc-micro', 'BBC Micro', 1103),
+    WebSystem('atari-5200-supersystem', 'Atari 5200 SuperSystem', 96),
+    WebSystem('atari-jaguar', 'Atari Jaguar', 66),
+    WebSystem('atari-st', 'Atari ST', 285),
+    WebSystem('nintendo-pokemon-mini', 'Nintendo Pokemon Mini', 16),
+    WebSystem('acorn-electron', 'Acorn Electron', 784),
+    WebSystem('sega-pico', 'Sega Pico', 79),
+    WebSystem('capcom-play-system-3', 'Capcom Play System 3', 4),
+    WebSystem('msx-2', 'MSX-2', 145),
+    WebSystem('acorn-8-bit', 'Acorn 8 bit', 598),
+    WebSystem('commodore-vic20', 'Commodore VIC20', 204),
+    WebSystem('sharp-x68000', 'Sharp X68000', 385),
+    WebSystem('sega-sg1000', 'Sega SG1000', 69),
+    WebSystem('apple-ii-gs', 'Apple II GS', 424),
+    WebSystem('tangerine-oric', 'Tangerine Oric', 464),
+    WebSystem('magnavox-odyssey-2', 'Magnavox Odyssey 2', 99),
+    WebSystem('dragon-data-dragon', 'Dragon Data Dragon', 465),
+    WebSystem('robotron-z1013', 'Robotron Z1013', 461),
+    WebSystem('gce-vectrex', 'GCE Vectrex', 63),
+    WebSystem('nintendo-3ds', 'Nintendo 3DS', 1),
+    WebSystem('colecovision-adam', 'ColecoVision ADAM', 73),
+    WebSystem('acorn-archimedes', 'Acorn Archimedes', 152),
+    WebSystem('vtech-v-smile', 'VTech V Smile', 67),
+    WebSystem('sinclair-zx81', 'Sinclair ZX81', 85),
+    WebSystem('thomson-mo5', 'Thomson MO5', 194),
+    WebSystem('neo-geo-pocket', 'Neo Geo Pocket', 10),
+    WebSystem('miles-gordon-sam-coupe', 'Miles Gordon Sam Coupe', 142),
+    WebSystem('tiger-game-com', 'Tiger Game Com', 18),
+    WebSystem('amstrad-gx4000', 'Amstrad GX4000', 19),
+    WebSystem('watara-supervision', 'Watara Supervision', 23),
+    WebSystem('tandy-color-computer', 'Tandy Color Computer', 80),
+    WebSystem('sega-visual-memory-system', 'Sega Visual Memory System', 34),
+    WebSystem('fairchild-channel-f', 'Fairchild Channel F', 14),
+    WebSystem('sufami-turbo', 'SuFami Turbo', 15),
+    WebSystem('z-machine-infocom', 'Z-Machine Infocom', 60),
+    WebSystem('super-grafx', 'Super Grafx', 5),
+    WebSystem('camputers-lynx', 'Camputers Lynx', 51),
+    WebSystem('sharp-mz-700', 'Sharp MZ 700', 55),
+    WebSystem('memotech-mtx512', 'Memotech MTX512', 74),
+    WebSystem('emerson-arcadia-2001', 'Emerson Arcadia 2001', 26),
+    WebSystem('philips-videopac', 'Philips Videopac', 20),
+    WebSystem('bally-pro-arcade-astrocade', 'Bally Pro Arcade Astrocade', 20),
+    WebSystem('pel-varazdin-orao', 'Pel Varazdin Orao', 19),
+    WebSystem('epoch-super-cassette-vision', 'Epoch Super Cassette Vision', 20),
+    WebSystem('commodore-plus4-c16', 'Commodore Plus4 C16', 17),
+    WebSystem('gamepark-gp32', 'GamePark GP32', 15),
+    WebSystem('elektronika-bk', 'Elektronika BK', 20),
+    WebSystem('vtech-creativision', 'VTech CreatiVision', 18),
+    WebSystem('commodore-pet', 'Commodore Pet', 10),
+    WebSystem('mattel-aquarius', 'Mattel Aquarius', 18),
+    WebSystem('galaksija', 'Galaksija', 26),
+    WebSystem('funtech-super-acan', 'Funtech Super Acan', 8),
+    WebSystem('interact-family-computer', 'Interact Family Computer', 20),
+    WebSystem('entex-adventure-vision', 'Entex Adventure Vision', 5),
+    WebSystem('hartung-game-master', 'Hartung Game Master', 12),
+    WebSystem('apple-1', 'Apple 1', 4),
+    WebSystem('casio-loopy', 'Casio Loopy', 7),
+    WebSystem('sega-super-control-station', 'Sega Super Control Station', 10),
+    WebSystem('casio-pv1000', 'Casio PV1000', 5),
+    WebSystem('commodore-max-machine', 'Commodore Max Machine', 3),
+    WebSystem('luxor-abc-800', 'Luxor ABC 800', 4),
+    WebSystem('rca-studio-ii', 'RCA Studio II', 3),
+    WebSystem('wang-vs', 'Wang VS', 3),
+    WebSystem('kaypro-ii', 'Kaypro II', 1),
   ];
 
   static Future<String> read(Uri uri) async {
@@ -171,7 +177,13 @@ class RomsGames {
           RegExp(r'^/roms/([a-z0-9-]+)/$').firstMatch(a.attributes['href']!);
       final name = a.querySelector('img')?.attributes['alt']?.trim();
       if (m != null && name != null && name.isNotEmpty) {
-        entries[m[1]!] = WebSystem(m[1]!, name);
+        entries[m[1]!] = WebSystem(
+            m[1]!,
+            name,
+            int.tryParse(RegExp(r'(\d+)\s+Games?', caseSensitive: false)
+                        .firstMatch(a.text)?[1] ??
+                    '') ??
+                0);
       }
     }
     if (entries.isEmpty) {
@@ -194,21 +206,27 @@ class RomsGames {
     for (final a in doc.querySelectorAll('a[href]')) {
       final href = a.attributes['href']!;
       final url = Uri.tryParse(href);
-      if (url == null || !href.startsWith('/') || href.startsWith('//')) {
+      if (url == null ||
+          href.startsWith('//') ||
+          (!href.startsWith('/') &&
+              !href.startsWith('https://$host/') &&
+              !href.startsWith('?'))) {
         continue;
       }
       if (url.queryParameters['page'] == '${current + 1}' &&
           (url.path.startsWith('/roms/') || url.path == '/search/')) {
         more = true;
       }
-      final match = RegExp(r'^/([a-z0-9-]+?)-rom-[^/]+/$').firstMatch(href);
+      final match =
+          RegExp(r'^/([a-z0-9-]+?)-rom-[^/]+/?$').firstMatch(url.path);
       final img = a.querySelector('img');
       if (match == null || img == null) continue;
       final sys = systems.where((s) => s.slug == match[1]).firstOrNull;
       final title = img.attributes['alt']?.trim();
       if (sys == null || title == null || title.isEmpty) continue;
-      final image = root.resolve(img.attributes['src'] ?? '');
-      entries[href] = (
+      final image = root
+          .resolve(img.attributes['data-src'] ?? img.attributes['src'] ?? '');
+      entries[url.path] = (
         system: sys,
         title: title,
         page: root.resolve(href),

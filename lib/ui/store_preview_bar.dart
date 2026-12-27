@@ -1,3 +1,4 @@
+import '../services/roms_index.dart';
 import '../services/roms_games.dart';
 import '../services/roms_feed.dart';
 import 'roms_download.dart';
@@ -51,12 +52,16 @@ class StoreView extends StatefulWidget {
 
 class _StoreViewState extends State<StoreView> {
   late final _web = RomsFeed(read: widget.webReader);
-  String _source = 'all';
+  late final _index = RomsIndex(widget.webReader);
+  late String _source = widget.webCatalog ? 'site' : 'all';
+  bool get _indexed =>
+      _source == 'site' &&
+      widget.catalogService.query.searchText.trim().isEmpty;
   WebSystem? _specific;
   void _syncWeb() {
     if (widget.webCatalog) {
       _web.configure(widget.catalogService.query,
-          system: _specific, enabled: _source != 'local');
+          system: _specific, enabled: _source != 'local' && !_indexed);
     }
   }
 
@@ -65,6 +70,17 @@ class _StoreViewState extends State<StoreView> {
   @override
   void initState() {
     super.initState();
+    if (widget.webCatalog) {
+      _index.refresh().then((_) {
+        if (!mounted) return;
+        setState(() {
+          _specific = _index.systems
+              .where((s) => s.slug == _specific?.slug)
+              .firstOrNull;
+        });
+        _syncWeb();
+      });
+    }
     widget.catalogService.addListener(_syncWeb);
     _syncWeb();
     _searchCtrl.text = widget.catalogService.query.searchText;
@@ -95,396 +111,440 @@ class _StoreViewState extends State<StoreView> {
         final List<GameEntry> all = widget.catalogService.allGames;
         final List<GameEntry> games =
             _source == 'site' ? [] : widget.catalogService.filteredGames();
-        final total = games.length + _web.items.length;
+        final total = _indexed
+            ? (_specific?.count ?? _index.length)
+            : games.length + _web.items.length;
         final int activeSources = widget.catalogService.sources.length;
 
         final compact = MediaQuery.sizeOf(context).width < 900;
         final inset = compact ? 16.0 : 48.0;
         return Padding(
           padding: EdgeInsets.fromLTRB(inset, compact ? 12 : 24, inset, 20),
-          child: CustomScrollView(slivers: [
-            SliverToBoxAdapter(
-                child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                  // Ust Anlik Arama Cubugu + Siralama + Kaynak Ekle Kisayolu
-                  Row(
-                    children: <Widget>[
-                      Expanded(
-                        child: TextField(
-                          controller: _searchCtrl,
-                          onChanged: (String v) => widget.catalogService
-                              .updateQuery(q.copyWith(searchText: v)),
-                          onSubmitted: (String v) {
-                            if (_isUrl(v)) {
-                              _addUrl(v, q.platform);
-                              return;
-                            }
-                            if (_source != 'site' &&
-                                v.trim().isNotEmpty &&
-                                widget.catalogService.filteredGames().isEmpty) {
-                              widget.catalogService.searchOnline(
-                                v,
-                                platform: q.platform,
-                              );
-                            }
-                          },
-                          decoration: InputDecoration(
-                            hintText:
-                                'Oyun ara veya doğrudan bağlantı yapıştır',
-                            prefixIcon: const Icon(Icons.search, size: 20),
-                            suffixIcon: q.searchText.isNotEmpty
-                                ? IconButton(
-                                    icon: const Icon(Icons.close, size: 18),
-                                    onPressed: () {
-                                      _searchCtrl.clear();
-                                      widget.catalogService.updateQuery(
-                                          q.copyWith(searchText: ''));
-                                    },
-                                  )
-                                : null,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      if (compact)
-                        IconButton(
-                            tooltip: 'Çevrimiçi Ara',
-                            icon: const Icon(Icons.travel_explore),
-                            onPressed: widget.catalogService.isScanning ||
-                                    _searchCtrl.text.trim().isEmpty
-                                ? null
-                                : () => _search(q.platform))
-                      else
-                        ElevatedButton.icon(
-                          onPressed: widget.catalogService.isScanning ||
-                                  _searchCtrl.text.trim().isEmpty
-                              ? null
-                              : () => _search(q.platform),
-                          icon: const Icon(Icons.travel_explore, size: 18),
-                          label: Text(widget.catalogService.isScanning
-                              ? 'Aranıyor...'
-                              : _isUrl(_searchCtrl.text)
-                                  ? 'Kaynak Ekle'
-                                  : 'Çevrimiçi Ara'),
-                        ),
-                      const SizedBox(width: 10),
-                      if (compact)
-                        IconButton(
-                            tooltip: 'Hazır kataloglar',
-                            onPressed: widget.catalogService.isScanning
-                                ? null
-                                : _pickCatalog,
-                            icon:
-                                const Icon(Icons.collections_bookmark_outlined))
-                      else
-                        OutlinedButton.icon(
-                            onPressed: widget.catalogService.isScanning
-                                ? null
-                                : _pickCatalog,
-                            icon: const Icon(
-                                Icons.collections_bookmark_outlined,
-                                size: 18),
-                            label: const Text('Hazır kataloglar')),
-                      if (compact)
-                        IconButton(
-                            tooltip: 'Kaynaklar',
-                            icon: const Icon(Icons.add_link),
-                            onPressed: widget.onOpenSourcesSettings)
-                      else
-                        OutlinedButton.icon(
-                          onPressed: widget.onOpenSourcesSettings,
-                          icon: const Icon(Icons.add_link, size: 18),
-                          label: Text('Kaynaklar ($activeSources)'),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  if (widget.webCatalog)
-                    SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: Row(children: [
-                          for (final source in const {
-                            'all': 'Tüm kaynaklar',
-                            'site': 'RomsGames',
-                            'local': 'Ekli kaynaklar'
-                          }.entries)
-                            _StoreChip(
-                                label: source.value,
-                                selected: _source == source.key,
-                                onTap: () {
-                                  setState(() {
-                                    _source = source.key;
-                                    _specific = null;
-                                  });
-                                  if (_source == 'site') {
-                                    widget.catalogService.updateQuery(
-                                        StoreQuery(
-                                            searchText: _searchCtrl.text));
-                                  }
-                                  _syncWeb();
-                                }),
-                          if (_source != 'local')
-                            SizedBox(
-                                width: 225,
-                                child: DropdownButton<String>(
-                                    isExpanded: true,
-                                    value: _specific?.slug ?? '',
-                                    menuMaxHeight: 360,
-                                    items: [
-                                      const DropdownMenuItem(
-                                          value: '',
-                                          child: Text('105 platform • Tümü')),
-                                      for (final system in RomsGames.packaged)
-                                        DropdownMenuItem(
-                                            value: system.slug,
-                                            child: Text(system.name,
-                                                maxLines: 1,
-                                                overflow:
-                                                    TextOverflow.ellipsis))
-                                    ],
-                                    onChanged: (value) {
-                                      setState(() {
-                                        _specific = RomsGames.packaged
-                                            .where((s) => s.slug == value)
-                                            .firstOrNull;
-                                        _source = 'site';
-                                      });
-                                      _searchCtrl.clear();
-                                      widget.catalogService.resetFilters();
-                                      _syncWeb();
-                                    }))
-                        ])),
-                  if (games.isNotEmpty) ...[
-                    _feature(games.first, compact),
-                    const SizedBox(height: 24),
-                  ],
-                  // Platform filtre satiri (mockup .filter-line)
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: <Widget>[
-                        const SizedBox(
-                          width: 96,
-                          child: Text(
-                            'PLATFORM',
-                            style: TextStyle(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 1.4,
-                              color: ExonColors.textMuted,
+          child: CustomScrollView(
+              key: ValueKey((_source, _specific?.slug)),
+              slivers: [
+                SliverToBoxAdapter(
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                      // Ust Anlik Arama Cubugu + Siralama + Kaynak Ekle Kisayolu
+                      Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: TextField(
+                              controller: _searchCtrl,
+                              onChanged: (String v) => widget.catalogService
+                                  .updateQuery(q.copyWith(searchText: v)),
+                              onSubmitted: (String v) {
+                                if (_isUrl(v)) {
+                                  _addUrl(v, q.platform);
+                                  return;
+                                }
+                                if (_source != 'site' &&
+                                    v.trim().isNotEmpty &&
+                                    widget.catalogService
+                                        .filteredGames()
+                                        .isEmpty) {
+                                  widget.catalogService.searchOnline(
+                                    v,
+                                    platform: q.platform,
+                                  );
+                                }
+                              },
+                              decoration: InputDecoration(
+                                hintText:
+                                    'Oyun ara veya doğrudan bağlantı yapıştır',
+                                prefixIcon: const Icon(Icons.search, size: 20),
+                                suffixIcon: q.searchText.isNotEmpty
+                                    ? IconButton(
+                                        icon: const Icon(Icons.close, size: 18),
+                                        onPressed: () {
+                                          _searchCtrl.clear();
+                                          widget.catalogService.updateQuery(
+                                              q.copyWith(searchText: ''));
+                                        },
+                                      )
+                                    : null,
+                              ),
                             ),
                           ),
-                        ),
-                        _StoreChip(
-                          label: 'Tümü',
-                          count: all.length,
-                          selected: q.platform == null,
-                          onTap: () => widget.catalogService
-                              .updateQuery(q.copyWith(clearPlatform: true)),
-                        ),
-                        for (final PlatformSpec p in PlatformCatalog.all)
-                          _StoreChip(
-                            label: p.name,
-                            count: all
-                                .where(
-                                    (GameEntry g) => g.platform == p.platform)
-                                .length,
-                            selected: q.platform == p.platform,
-                            onTap: () => widget.catalogService
-                                .updateQuery(q.copyWith(platform: p.platform)),
-                          ),
+                          const SizedBox(width: 8),
+                          if (compact)
+                            IconButton(
+                                tooltip: 'Çevrimiçi Ara',
+                                icon: const Icon(Icons.travel_explore),
+                                onPressed: widget.catalogService.isScanning ||
+                                        _searchCtrl.text.trim().isEmpty
+                                    ? null
+                                    : () => _search(q.platform))
+                          else
+                            ElevatedButton.icon(
+                              onPressed: widget.catalogService.isScanning ||
+                                      _searchCtrl.text.trim().isEmpty
+                                  ? null
+                                  : () => _search(q.platform),
+                              icon: const Icon(Icons.travel_explore, size: 18),
+                              label: Text(widget.catalogService.isScanning
+                                  ? 'Aranıyor...'
+                                  : _isUrl(_searchCtrl.text)
+                                      ? 'Kaynak Ekle'
+                                      : 'Çevrimiçi Ara'),
+                            ),
+                          const SizedBox(width: 10),
+                          if (compact)
+                            IconButton(
+                                tooltip: 'Hazır kataloglar',
+                                onPressed: widget.catalogService.isScanning
+                                    ? null
+                                    : _pickCatalog,
+                                icon: const Icon(
+                                    Icons.collections_bookmark_outlined))
+                          else
+                            OutlinedButton.icon(
+                                onPressed: widget.catalogService.isScanning
+                                    ? null
+                                    : _pickCatalog,
+                                icon: const Icon(
+                                    Icons.collections_bookmark_outlined,
+                                    size: 18),
+                                label: const Text('Hazır kataloglar')),
+                          if (compact)
+                            IconButton(
+                                tooltip: 'Kaynaklar',
+                                icon: const Icon(Icons.add_link),
+                                onPressed: widget.onOpenSourcesSettings)
+                          else
+                            OutlinedButton.icon(
+                              onPressed: widget.onOpenSourcesSettings,
+                              icon: const Icon(Icons.add_link, size: 18),
+                              label: Text('Kaynaklar ($activeSources)'),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      if (widget.webCatalog)
+                        Wrap(
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              for (final source in const {
+                                'all': 'Tüm kaynaklar',
+                                'site': 'RomsGames',
+                                'local': 'Ekli kaynaklar'
+                              }.entries)
+                                _StoreChip(
+                                    label: source.value,
+                                    selected: _source == source.key,
+                                    onTap: () {
+                                      setState(() {
+                                        _source = source.key;
+                                        _specific = null;
+                                      });
+                                      if (_source == 'site') {
+                                        widget.catalogService.updateQuery(
+                                            StoreQuery(
+                                                searchText: _searchCtrl.text));
+                                      }
+                                      _syncWeb();
+                                    }),
+                              if (_source != 'local')
+                                SizedBox(
+                                    width: 225,
+                                    child: DropdownButton<String>(
+                                        isExpanded: true,
+                                        value: _specific?.slug ?? '',
+                                        menuMaxHeight: 360,
+                                        items: [
+                                          DropdownMenuItem(
+                                              value: '',
+                                              child: Text(
+                                                  '${_index.systems.length} platform • Tümü')),
+                                          for (final system in _index.systems)
+                                            DropdownMenuItem(
+                                                value: system.slug,
+                                                child: Text(
+                                                    '${system.name} • ${system.count}',
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis))
+                                        ],
+                                        onChanged: (value) {
+                                          setState(() {
+                                            _specific = _index.systems
+                                                .where((s) => s.slug == value)
+                                                .firstOrNull;
+                                            _source = 'site';
+                                          });
+                                          _searchCtrl.clear();
+                                          widget.catalogService.resetFilters();
+                                          _syncWeb();
+                                        }))
+                            ]),
+                      if (games.isNotEmpty) ...[
+                        _feature(games.first, compact),
+                        const SizedBox(height: 24),
                       ],
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(children: [
-                        const SizedBox(
-                            width: 96,
-                            child: Text('TÜR',
-                                style: TextStyle(
+                      if (_source != 'site') ...[
+                        // Platform filtre satiri (mockup .filter-line)
+                        SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: <Widget>[
+                              const SizedBox(
+                                width: 96,
+                                child: Text(
+                                  'PLATFORM',
+                                  style: TextStyle(
                                     fontSize: 10.5,
                                     fontWeight: FontWeight.w700,
                                     letterSpacing: 1.4,
-                                    color: ExonColors.textMuted))),
-                        _StoreChip(
-                            label: 'Tümü',
-                            selected: q.genre == null,
-                            onTap: () => widget.catalogService
-                                .updateQuery(q.copyWith(clearGenre: true))),
-                        for (final genre
-                            in (all
-                                .map((g) => g.genre.trim())
-                                .where((v) => v.isNotEmpty)
-                                .toSet()
-                                .toList()
-                              ..sort()))
-                          _StoreChip(
-                              label: genre,
-                              selected: q.genre == genre,
-                              onTap: () => widget.catalogService
-                                  .updateQuery(q.copyWith(genre: genre))),
-                      ])),
-                  const SizedBox(height: 8),
-                  // Siralama + Sadece Indirilebilir satiri
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
+                                    color: ExonColors.textMuted,
+                                  ),
+                                ),
+                              ),
+                              _StoreChip(
+                                label: 'Tümü',
+                                count: all.length,
+                                selected: q.platform == null,
+                                onTap: () => widget.catalogService.updateQuery(
+                                    q.copyWith(clearPlatform: true)),
+                              ),
+                              for (final PlatformSpec p in PlatformCatalog.all)
+                                _StoreChip(
+                                  label: p.name,
+                                  count: all
+                                      .where((GameEntry g) =>
+                                          g.platform == p.platform)
+                                      .length,
+                                  selected: q.platform == p.platform,
+                                  onTap: () => widget.catalogService
+                                      .updateQuery(
+                                          q.copyWith(platform: p.platform)),
+                                ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: Row(children: [
+                              const SizedBox(
+                                  width: 96,
+                                  child: Text('TÜR',
+                                      style: TextStyle(
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w700,
+                                          letterSpacing: 1.4,
+                                          color: ExonColors.textMuted))),
+                              _StoreChip(
+                                  label: 'Tümü',
+                                  selected: q.genre == null,
+                                  onTap: () => widget.catalogService
+                                      .updateQuery(
+                                          q.copyWith(clearGenre: true))),
+                              for (final genre
+                                  in (all
+                                      .map((g) => g.genre.trim())
+                                      .where((v) => v.isNotEmpty)
+                                      .toSet()
+                                      .toList()
+                                    ..sort()))
+                                _StoreChip(
+                                    label: genre,
+                                    selected: q.genre == genre,
+                                    onTap: () => widget.catalogService
+                                        .updateQuery(q.copyWith(genre: genre))),
+                            ])),
+                        const SizedBox(height: 8),
+                        // Siralama + Sadece Indirilebilir satiri
+                        SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: <Widget>[
+                              const SizedBox(
+                                width: 96,
+                                child: Text(
+                                  'SIRALA',
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: 1.4,
+                                    color: ExonColors.textMuted,
+                                  ),
+                                ),
+                              ),
+                              _StoreChip(
+                                label: 'En Popüler',
+                                selected: q.sortBy == StoreSortBy.popularity,
+                                onTap: () => widget.catalogService.updateQuery(
+                                    q.copyWith(sortBy: StoreSortBy.popularity)),
+                              ),
+                              _StoreChip(
+                                  label: 'Yeni Eklenenler',
+                                  selected: q.sortBy == StoreSortBy.recent,
+                                  onTap: () => widget.catalogService
+                                      .updateQuery(q.copyWith(
+                                          sortBy: StoreSortBy.recent))),
+                              _StoreChip(
+                                label: 'Yıl',
+                                selected: q.sortBy == StoreSortBy.newestYear,
+                                onTap: () => widget.catalogService.updateQuery(
+                                    q.copyWith(sortBy: StoreSortBy.newestYear)),
+                              ),
+                              _StoreChip(
+                                label: 'A - Z',
+                                selected: q.sortBy == StoreSortBy.titleAsc,
+                                onTap: () => widget.catalogService.updateQuery(
+                                    q.copyWith(sortBy: StoreSortBy.titleAsc)),
+                              ),
+                              const SizedBox(width: 8),
+                              _StoreChip(
+                                label: 'Sadece İndirilebilir',
+                                selected: q.onlyDownloadable,
+                                onTap: () => widget.catalogService.updateQuery(
+                                  q.copyWith(
+                                      onlyDownloadable: !q.onlyDownloadable),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                      ],
+                      Text(
+                        _source == 'site'
+                            ? '$total OYUN • ROMSGAMES'
+                            : '$total OYUN • $activeSources ETKİN KAYNAK${_web.items.isNotEmpty ? " • ROMSGAMES" : ""}',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          letterSpacing: 1.6,
+                          fontWeight: FontWeight.w700,
+                          color: ExonColors.textMuted,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                    ])),
+                if (total == 0 && !_web.more && !_web.loading)
+                  SliverToBoxAdapter(
+                      child: Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
                       children: <Widget>[
-                        const SizedBox(
-                          width: 96,
-                          child: Text(
-                            'SIRALA',
-                            style: TextStyle(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 1.4,
-                              color: ExonColors.textMuted,
-                            ),
+                        const Text(
+                          'Sonuç bulunamadı',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                            color: ExonColors.textPrimary,
                           ),
                         ),
-                        _StoreChip(
-                          label: 'En Popüler',
-                          selected: q.sortBy == StoreSortBy.popularity,
-                          onTap: () => widget.catalogService.updateQuery(
-                              q.copyWith(sortBy: StoreSortBy.popularity)),
+                        const SizedBox(height: 8),
+                        const Text(
+                          'Arama terimini veya filtreleri değiştirin.',
+                          style: TextStyle(color: ExonColors.textSecondary),
                         ),
-                        _StoreChip(
-                            label: 'Yeni Eklenenler',
-                            selected: q.sortBy == StoreSortBy.recent,
-                            onTap: () => widget.catalogService.updateQuery(
-                                q.copyWith(sortBy: StoreSortBy.recent))),
-                        _StoreChip(
-                          label: 'Yıl',
-                          selected: q.sortBy == StoreSortBy.newestYear,
-                          onTap: () => widget.catalogService.updateQuery(
-                              q.copyWith(sortBy: StoreSortBy.newestYear)),
-                        ),
-                        _StoreChip(
-                          label: 'A - Z',
-                          selected: q.sortBy == StoreSortBy.titleAsc,
-                          onTap: () => widget.catalogService.updateQuery(
-                              q.copyWith(sortBy: StoreSortBy.titleAsc)),
-                        ),
-                        const SizedBox(width: 8),
-                        _StoreChip(
-                          label: 'Sadece İndirilebilir',
-                          selected: q.onlyDownloadable,
-                          onTap: () => widget.catalogService.updateQuery(
-                            q.copyWith(onlyDownloadable: !q.onlyDownloadable),
+                        if (q.hasActiveFilters) ...<Widget>[
+                          const SizedBox(height: 14),
+                          OutlinedButton(
+                            onPressed: () {
+                              _searchCtrl.clear();
+                              widget.catalogService.resetFilters();
+                            },
+                            child: const Text('Filtreleri Sıfırla'),
                           ),
-                        ),
+                        ],
                       ],
                     ),
+                  ))
+                else
+                  SliverGrid.builder(
+                    gridDelegate:
+                        const SliverGridDelegateWithMaxCrossAxisExtent(
+                      maxCrossAxisExtent: 280,
+                      mainAxisSpacing: 16,
+                      crossAxisSpacing: 16,
+                      mainAxisExtent: 278,
+                    ),
+                    itemCount: total,
+                    itemBuilder: (BuildContext context, int i) {
+                      if (_indexed) {
+                        final pos = _index.locate(i, _specific);
+                        return FutureBuilder<List<WebGame>>(
+                            key: ValueKey(
+                                (pos.system.slug, pos.page, pos.offset)),
+                            future: _index.page(pos),
+                            builder: (_, snapshot) {
+                              if (snapshot.connectionState !=
+                                  ConnectionState.done) {
+                                return const Center(
+                                    child: CircularProgressIndicator());
+                              }
+                              final data = snapshot.data;
+                              if (data == null || pos.offset >= data.length) {
+                                return Center(
+                                    child: TextButton.icon(
+                                        icon: const Icon(Icons.refresh),
+                                        label: Text(
+                                            '${pos.system.name} • ${pos.page}\nYeniden dene'),
+                                        onPressed: () => setState(() {
+                                              _index.page(pos, retry: true);
+                                            })));
+                              }
+                              return _webCard(data[pos.offset]);
+                            });
+                      }
+                      if (i >= total - 8 &&
+                          _web.more &&
+                          !_web.loading &&
+                          _web.error == null) {
+                        WidgetsBinding.instance.addPostFrameCallback((_) {
+                          if (mounted && _web.error == null) _web.next();
+                        });
+                      }
+                      final split = games.length.clamp(0, 4);
+                      final firstBatch = _web.items.length.clamp(0, 12);
+                      if (i >= split && i < split + firstBatch) {
+                        return _webCard(_web.items[i - split]);
+                      }
+                      if (i >= games.length + firstBatch) {
+                        return _webCard(_web.items[i - games.length]);
+                      }
+                      final GameEntry g = games[i < split ? i : i - firstBatch];
+                      widget.catalogService.artworkFor(g);
+                      final DownloadTask? dl =
+                          widget.downloadManager.taskById(g.id);
+                      return _StoreVitrinCard(
+                        game: g,
+                        task: dl,
+                        onTap: () => _activate(g),
+                      );
+                    },
                   ),
-                  const SizedBox(height: 14),
-                  Text(
-                    '$total OYUN • $activeSources ETKİN KAYNAK${_web.items.isNotEmpty ? " • ROMSGAMES" : ""}',
-                    style: const TextStyle(
-                      fontSize: 11,
-                      letterSpacing: 1.6,
-                      fontWeight: FontWeight.w700,
-                      color: ExonColors.textMuted,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                ])),
-            if (total == 0 && !_web.more && !_web.loading)
-              SliverToBoxAdapter(
-                  child: Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    const Text(
-                      'Sonuç bulunamadı',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700,
-                        color: ExonColors.textPrimary,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    const Text(
-                      'Arama terimini veya filtreleri değiştirin.',
-                      style: TextStyle(color: ExonColors.textSecondary),
-                    ),
-                    if (q.hasActiveFilters) ...<Widget>[
-                      const SizedBox(height: 14),
-                      OutlinedButton(
-                        onPressed: () {
-                          _searchCtrl.clear();
-                          widget.catalogService.resetFilters();
-                        },
-                        child: const Text('Filtreleri Sıfırla'),
-                      ),
-                    ],
-                  ],
-                ),
-              ))
-            else
-              SliverGrid.builder(
-                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                  maxCrossAxisExtent: 280,
-                  mainAxisSpacing: 16,
-                  crossAxisSpacing: 16,
-                  mainAxisExtent: 278,
-                ),
-                itemCount: total,
-                itemBuilder: (BuildContext context, int i) {
-                  if (i >= total - 8 &&
-                      _web.more &&
-                      !_web.loading &&
-                      _web.error == null) {
-                    WidgetsBinding.instance.addPostFrameCallback((_) {
-                      if (mounted && _web.error == null) _web.next();
-                    });
-                  }
-                  final split = games.length.clamp(0, 4);
-                  final firstBatch = _web.items.length.clamp(0, 12);
-                  if (i >= split && i < split + firstBatch) {
-                    return _webCard(_web.items[i - split]);
-                  }
-                  if (i >= games.length + firstBatch) {
-                    return _webCard(_web.items[i - games.length]);
-                  }
-                  final GameEntry g = games[i < split ? i : i - firstBatch];
-                  widget.catalogService.artworkFor(g);
-                  final DownloadTask? dl =
-                      widget.downloadManager.taskById(g.id);
-                  return _StoreVitrinCard(
-                    game: g,
-                    task: dl,
-                    onTap: () => _activate(g),
-                  );
-                },
-              ),
-            if (_web.more || _web.loading || _web.error != null)
-              SliverToBoxAdapter(
-                  child: Padding(
-                      padding: const EdgeInsets.all(14),
-                      child: Column(children: [
-                        if (_web.loading)
-                          const LinearProgressIndicator()
-                        else ...[
-                          if (_web.error != null)
-                            Text(_web.error!,
-                                style: const TextStyle(color: ExonColors.err)),
-                          Wrap(children: [
-                            TextButton(
-                                onPressed: () => _web.next(),
-                                child: Text(_web.error == null
-                                    ? 'Daha fazla oyun'
-                                    : 'Yeniden dene')),
-                            if (_web.error != null)
-                              TextButton(
-                                  onPressed: () => _web.next(skip: true),
-                                  child: const Text('Bu sayfayı atla'))
-                          ])
-                        ]
-                      ]))),
-          ]),
+                if (_web.more || _web.loading || _web.error != null)
+                  SliverToBoxAdapter(
+                      child: Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Column(children: [
+                            if (_web.loading)
+                              const LinearProgressIndicator()
+                            else ...[
+                              if (_web.error != null)
+                                Text(_web.error!,
+                                    style:
+                                        const TextStyle(color: ExonColors.err)),
+                              Wrap(children: [
+                                TextButton(
+                                    onPressed: () => _web.next(),
+                                    child: Text(_web.error == null
+                                        ? 'Daha fazla oyun'
+                                        : 'Yeniden dene')),
+                                if (_web.error != null)
+                                  TextButton(
+                                      onPressed: () => _web.next(skip: true),
+                                      child: const Text('Bu sayfayı atla'))
+                              ])
+                            ]
+                          ]))),
+              ]),
         );
       },
     );
@@ -642,6 +702,12 @@ class _StoreViewState extends State<StoreView> {
       return;
     }
     if (_source == 'site') {
+      if (_indexed) {
+        setState(() {
+          _specific = null;
+        });
+        return;
+      }
       _web.reload();
       return;
     }

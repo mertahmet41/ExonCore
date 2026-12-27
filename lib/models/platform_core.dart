@@ -111,7 +111,7 @@ abstract final class PlatformCatalog {
       name: 'Sega Genesis',
       shortLabel: 'GENESIS',
       dirName: 'genesis',
-      extensions: <String>['md', 'gen', 'smd'],
+      extensions: <String>['md', 'gen', 'smd', 'gg', 'sms', 'sg'],
       coreId: 'genesis_plus_gx_libretro',
       coreDisplayName: 'Sega Genesis Sistem Cekirdegi',
       coreSizeMb: 4.9,
