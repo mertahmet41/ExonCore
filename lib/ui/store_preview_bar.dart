@@ -73,6 +73,7 @@ class _StoreViewState extends State<StoreView> {
     if (widget.webCatalog) {
       _index.refresh().then((_) {
         if (!mounted) return;
+        _web.systems = _index.systems;
         setState(() {
           _specific = _index.systems
               .where((s) => s.slug == _specific?.slug)

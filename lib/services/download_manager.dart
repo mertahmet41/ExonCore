@@ -78,13 +78,26 @@ class DownloadManager extends ChangeNotifier {
     }
     _queue.removeWhere((t) => t.id == id);
     _webJobs[id] = (game: game, catalog: catalog);
+    // FBNeo resolves arcade drivers by short ZIP name. Match exact editions.
+    final romset =
+        platform == ExonPlatform.arcade && name.toLowerCase().endsWith('.zip')
+            ? const {
+                '/capcom-play-system-rom-captain-commando-world-911014/':
+                    'captcomm.zip',
+                '/capcom-play-system-rom-captain-commando-us-910928/':
+                    'captcommu.zip',
+                '/capcom-play-system-rom-the-punisher-world-930422/':
+                    'punisher.zip',
+                '/mame-037b11-rom-the-punisher/': 'punisher.zip',
+              }[game.page.path]
+            : null;
     final task = DownloadTask(
         id: id,
         type: DownloadItemType.rom,
         title: game.title,
         platform: platform,
         url: url.toString(),
-        targetPath: p.join(_paths.romsDirFor(platform).path, name));
+        targetPath: p.join(_paths.romsDirFor(platform).path, romset ?? name));
     _queue.add(task);
     notifyListeners();
     _pump();
@@ -120,6 +133,7 @@ class DownloadManager extends ChangeNotifier {
     final arcadeName = game.platform == ExonPlatform.arcade
         ? const {
             'the punisher (world 930422).zip': 'punisher.zip',
+            'captain commando (world 911014).zip': 'captcomm.zip',
             'cadillacs and dinosaurs (world 930201).zip': 'dino.zip',
             'knights of the round (world 911127).zip': 'knights.zip',
             'warriors of fate (world 921002).zip': 'wof.zip',
@@ -310,9 +324,10 @@ class DownloadManager extends ChangeNotifier {
       final request = http.Request('GET', url);
       request.headers[HttpHeaders.acceptEncodingHeader] = 'identity';
       request.headers[HttpHeaders.userAgentHeader] =
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ExonCore/0.2.6';
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ExonCore/0.2.7';
       if (_webJobs.containsKey(task.id) && RomsGames.delivery(url)) {
-        request.headers[HttpHeaders.refererHeader] = 'https://${RomsGames.host}/';
+        request.headers[HttpHeaders.refererHeader] =
+            'https://${RomsGames.host}/';
       }
       if (offset > 0) {
         request.headers[HttpHeaders.rangeHeader] = 'bytes=$offset-';

@@ -7,6 +7,7 @@ import 'store_catalog_service.dart';
 class RomsFeed extends ChangeNotifier {
   RomsFeed({this.read = RomsGames.read});
   final Future<String> Function(Uri) read;
+  List<WebSystem> systems = RomsGames.packaged;
   final items = <WebGame>[];
   final _seen = <String>{};
   final _pages = <({WebSystem? system, int page})>[];
@@ -53,7 +54,7 @@ class RomsFeed extends ChangeNotifier {
       if (text.isNotEmpty) {
         _pages.add((system: null, page: 1));
       } else {
-        final pool = system == null ? RomsGames.packaged : [system];
+        final pool = system == null ? systems : [system];
         for (final compatible in [true, false]) {
           for (final s in pool) {
             if ((s.platform != null) == compatible &&
@@ -90,7 +91,7 @@ class RomsFeed extends ChangeNotifier {
             cursor.system, _query.searchText.trim(), cursor.page);
         final body = await read(uri);
         if (generation != _generation) return;
-        final result = RomsGames.games(body, RomsGames.packaged, cursor.page);
+        final result = RomsGames.games(body, systems, cursor.page);
         _pages.removeAt(0);
         var added = 0;
         for (final game in result.games) {

@@ -221,7 +221,9 @@ class RomsGames {
           RegExp(r'^/([a-z0-9-]+?)-rom-[^/]+/?$').firstMatch(url.path);
       final img = a.querySelector('img');
       if (match == null || img == null) continue;
-      final sys = systems.where((s) => s.slug == match[1]).firstOrNull;
+      // Older Atari entries retain their original, misspelled detail URL.
+      final slug = match[1] == 'atari-2006' ? 'atari-2600' : match[1];
+      final sys = systems.where((s) => s.slug == slug).firstOrNull;
       final title = img.attributes['alt']?.trim();
       if (sys == null || title == null || title.isEmpty) continue;
       final image = root
