@@ -1,3 +1,4 @@
+import 'roms_download.dart';
 import 'widgets/exon_motion.dart';
 import 'package:flutter/material.dart';
 import '../services/app_settings_service.dart';
@@ -90,7 +91,8 @@ class _GamesHomeViewState extends State<GamesHomeView> {
       ]),
       builder: (BuildContext context, Widget? _) {
         final all = widget.catalogService.allGames
-            .where((g) => g.isInstalled || !g.hasBrokenSource)
+            .where((g) =>
+                g.isInstalled || !g.hasBrokenSource || canDownloadCard(g))
             .toList();
         if (all.isEmpty) {
           return _EmptyHomeState(
@@ -113,7 +115,7 @@ class _GamesHomeViewState extends State<GamesHomeView> {
             );
         widget.catalogService.artworkFor(heroGame);
         final PlatformSpec spec = PlatformCatalog.byPlatform(heroGame.platform);
-        final DownloadTask? dl = widget.downloadManager.taskById(heroGame.id);
+        final DownloadTask? dl = cardTask(widget.downloadManager, heroGame);
 
         final int accountSec =
             widget.profileService.playSecondsForActiveProfile(heroGame.id);
@@ -255,9 +257,13 @@ class _GamesHomeViewState extends State<GamesHomeView> {
                                 )
                               else
                                 ElevatedButton.icon(
-                                  onPressed: heroGame.isDownloadable
-                                      ? () => widget.downloadManager
-                                          .enqueueGame(heroGame)
+                                  onPressed: canDownloadCard(heroGame)
+                                      ? () => downloadCard(
+                                          context,
+                                          heroGame,
+                                          widget.downloadManager,
+                                          widget.catalogService,
+                                          widget.onOpenDownloads)
                                       : null,
                                   style: ElevatedButton.styleFrom(
                                     backgroundColor: ExonColors.textPrimary,
@@ -341,7 +347,7 @@ class _GamesHomeViewState extends State<GamesHomeView> {
                                 widget.catalogService.artworkFor(g);
                                 final bool sel = g.id == heroGame.id;
                                 final DownloadTask? q =
-                                    widget.downloadManager.taskById(g.id);
+                                    cardTask(widget.downloadManager, g);
                                 return _GamePosterCard(
                                   game: g,
                                   selected: sel,
@@ -353,8 +359,13 @@ class _GamesHomeViewState extends State<GamesHomeView> {
                                     if (sel) {
                                       if (g.isInstalled) {
                                         widget.onLaunchGame(g);
-                                      } else if (g.isDownloadable) {
-                                        widget.downloadManager.enqueueGame(g);
+                                      } else if (canDownloadCard(g)) {
+                                        downloadCard(
+                                            context,
+                                            g,
+                                            widget.downloadManager,
+                                            widget.catalogService,
+                                            widget.onOpenDownloads);
                                       }
                                     } else {
                                       setState(() => _selectedGameId = g.id);

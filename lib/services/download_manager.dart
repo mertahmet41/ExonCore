@@ -93,6 +93,21 @@ class DownloadManager extends ChangeNotifier {
             p.extension(file.path).toLowerCase().replaceFirst('.', ''));
   }
 
+  bool canInstallArchive(WebGame game, File file) {
+    final platform = game.system.platform;
+    return platform != null &&
+        StoreCatalogService.accepts(p.basename(file.path), platform);
+  }
+
+  Future<void> installArchive(WebGame game, StoreCatalogService catalog) async {
+    final file = savedArchive(game);
+    if (file == null || !canInstallArchive(game, file)) {
+      throw const FormatException('Arşiv için uygun çekirdek bulunamadı.');
+    }
+    final path = await importPicked(XFile(file.path), game.system.platform!);
+    await catalog.registerPicked(path, game);
+  }
+
   Future<void> removeArchive(File file) async {
     if (!_isArchive(file) ||
         !p.isWithin(await _downloads.resolveSymbolicLinks(),
@@ -167,7 +182,13 @@ class DownloadManager extends ChangeNotifier {
         old.status != DownloadStatus.failed) {
       return old;
     }
-    final name = url.queryParameters['attach'] ?? url.pathSegments.last;
+    final attachment = url.queryParameters['attach'] ?? url.pathSegments.last;
+    // When the site omits the filename it uses file.bin. CPS archives must
+    // still pass ZIP inspection before they can be registered.
+    final name =
+        system == ExonPlatform.arcade && attachment.toLowerCase() == 'file.bin'
+            ? 'file.zip'
+            : attachment;
     final platform = system != null && StoreCatalogService.accepts(name, system)
         ? system
         : null;
@@ -288,6 +309,21 @@ class DownloadManager extends ChangeNotifier {
 
     final PlatformSpec spec = PlatformCatalog.byPlatform(platform);
     final File targetFile = _paths.coreLibraryFile(platform);
+    // Several systems share MAME or Dolphin. Never write the same core twice.
+    final running = _queue
+        .where((t) =>
+            t.type == DownloadItemType.core &&
+            t.targetPath == targetFile.path &&
+            t.status != DownloadStatus.completed &&
+            t.status != DownloadStatus.failed)
+        .firstOrNull;
+    if (running != null) {
+      if (running.status == DownloadStatus.paused ||
+          running.status == DownloadStatus.waitingNetwork) {
+        resume(running.id);
+      }
+      return running;
+    }
 
     final DownloadTask task = DownloadTask(
       id: id,
@@ -429,7 +465,7 @@ class DownloadManager extends ChangeNotifier {
       final request = http.Request('GET', url);
       request.headers[HttpHeaders.acceptEncodingHeader] = 'identity';
       request.headers[HttpHeaders.userAgentHeader] =
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ExonCore/0.2.9';
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ExonCore/0.2.10';
       if (_webJobs.containsKey(task.id) && RomsGames.delivery(url)) {
         request.headers[HttpHeaders.refererHeader] =
             'https://${RomsGames.host}/';
@@ -778,7 +814,7 @@ class DownloadManager extends ChangeNotifier {
       {String? providedName}) async {
     final name = providedName ?? picked.name;
     if (!StoreCatalogService.accepts(name, platform) ||
-        name.toLowerCase().endsWith('.cue')) {
+        const {'.cue', '.gdi'}.contains(p.extension(name).toLowerCase())) {
       throw const FormatException(
           'Bu sistem için uygun bir oyun dosyası seçin. CUE ve BIN dosyalarını birlikte ZIP olarak ekleyin.');
     }
@@ -886,10 +922,32 @@ class DownloadManager extends ChangeNotifier {
         .allMatches(text)
         .map((match) => match[1] ?? match[2]!)
         .toSet();
+    final gdi = cue.name.toLowerCase().endsWith('.gdi');
+    if (gdi) {
+      final lines = const LineSplitter()
+          .convert(text)
+          .where((l) => l.trim().isNotEmpty)
+          .toList();
+      if (lines.isEmpty ||
+          int.tryParse(lines.first.trim()) != lines.length - 1) {
+        throw const FormatException('GDI parça sayısı geçersiz.');
+      }
+      for (final line in lines.skip(1)) {
+        final match =
+            RegExp(r'^\s*\d+\s+\d+\s+\d+\s+\d+\s+(?:"([^"]+)"|(\S+))\s+\d+\s*$')
+                .firstMatch(line);
+        if (match == null) {
+          throw const FormatException('GDI parçası okunamadı.');
+        }
+        files.add(match[1] ?? match[2]!);
+      }
+    }
     final tracks = <String, ArchiveFile>{};
     for (final name in files) {
       if (p.windows.basename(name) != name ||
-          !name.toLowerCase().endsWith('.bin')) {
+          !StoreCatalogService.validName(name) ||
+          !(name.toLowerCase().endsWith('.bin') ||
+              (gdi && name.toLowerCase().endsWith('.raw')))) {
         throw FormatException('Desteklenmeyen disk parçası: $name');
       }
       final path = p.posix.join(p.posix.dirname(cue.name), name);
@@ -950,7 +1008,13 @@ class DownloadManager extends ChangeNotifier {
       final preferred = candidates.where((e) =>
           PlatformCatalog.byPlatform(initialPlatform).extensions.contains(
               p.extension(e.name).toLowerCase().replaceFirst('.', '')));
-      for (final ArchiveFile entry in [...preferred, ...candidates]) {
+      final descriptors = preferred.where((e) =>
+          const {'.gdi', '.cue'}.contains(p.extension(e.name).toLowerCase()));
+      for (final ArchiveFile entry in [
+        ...descriptors,
+        ...preferred,
+        ...candidates
+      ]) {
         final String name = p.basename(entry.name);
         if (!StoreCatalogService.validName(name)) continue;
         if (name.toLowerCase().endsWith('.bin') &&
@@ -1007,7 +1071,8 @@ class DownloadManager extends ChangeNotifier {
           }
         }
         final String outPath = p.join(realDir.path, outputName);
-        if (p.extension(outPath).toLowerCase() == '.cue') {
+        if (const {'.cue', '.gdi'}
+            .contains(p.extension(outPath).toLowerCase())) {
           await _extractDiscTracks(archive, consoleRomEntry, realDir);
         }
         final staging = File('$outPath.installing');

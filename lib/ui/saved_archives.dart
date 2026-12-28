@@ -1,7 +1,5 @@
 import 'dart:io';
-import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import '../services/download_manager.dart';
 
@@ -63,7 +61,7 @@ Future<void> showArchiveActions(
               title: Text(p.basename(file.path)),
               content: SingleChildScrollView(
                   child: SelectableText(
-                      'Bu dosya ayrı bir emülatör gerektiriyor. Seçtiğin uygulama bu biçimi desteklemelidir.\n\n${file.path}')),
+                      'Dosya arşive kaydedildi. Bu dosya için dahili oynatma hazır değil.\n\n${file.path}')),
               actions: [
                 TextButton(
                     onPressed: () => Navigator.pop(ctx, 'delete'),
@@ -71,9 +69,6 @@ Future<void> showArchiveActions(
                 TextButton(
                     onPressed: () => Navigator.pop(ctx),
                     child: const Text('Kapat')),
-                FilledButton(
-                    onPressed: () => Navigator.pop(ctx, 'open'),
-                    child: const Text('Emülatör seç')),
               ]));
   if (action == null || !context.mounted) return;
   try {
@@ -92,21 +87,6 @@ Future<void> showArchiveActions(
                         child: const Text('Sil'))
                   ]));
       if (confirmed == true) await manager.removeArchive(file);
-    } else if (Platform.isAndroid) {
-      await const MethodChannel('exoncore/archives')
-          .invokeMethod<bool>('view', file.path);
-    } else if (Platform.isWindows) {
-      final program = await openFile(acceptedTypeGroups: [
-        const XTypeGroup(label: 'Emülatör', extensions: ['exe'])
-      ], confirmButtonText: 'Emülatörü aç');
-      if (program == null) return;
-      if (!p.isAbsolute(program.path) ||
-          p.extension(program.path).toLowerCase() != '.exe' ||
-          !await File(program.path).exists()) {
-        throw const FormatException('Bir emülatör programı seçin.');
-      }
-      await Process.start(program.path, [file.absolute.path],
-          mode: ProcessStartMode.detached, runInShell: false);
     }
   } on Exception catch (e) {
     if (messenger.mounted) {

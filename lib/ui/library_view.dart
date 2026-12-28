@@ -1,3 +1,4 @@
+import 'roms_download.dart';
 import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:flutter/material.dart';
@@ -103,7 +104,7 @@ class _LibraryViewState extends State<LibraryView> {
           }
           if (_filter == _LibFilter.installed && !g.isInstalled) return false;
           if (_filter == _LibFilter.downloading &&
-              widget.downloadManager.taskById(g.id) == null) {
+              cardTask(widget.downloadManager, g) == null) {
             return false;
           }
           if (_filter == _LibFilter.favorites &&
@@ -480,7 +481,7 @@ class _LibraryViewState extends State<LibraryView> {
     UserProfile? activeProfile,
   ) {
     final PlatformSpec spec = PlatformCatalog.byPlatform(g.platform);
-    final DownloadTask? dl = widget.downloadManager.taskById(g.id);
+    final DownloadTask? dl = cardTask(widget.downloadManager, g);
     final bool activeDl = dl != null &&
         dl.status != DownloadStatus.completed &&
         dl.status != DownloadStatus.failed;
@@ -605,8 +606,9 @@ class _LibraryViewState extends State<LibraryView> {
                   )
                 else
                   ElevatedButton.icon(
-                    onPressed: g.isDownloadable
-                        ? () => widget.downloadManager.enqueueGame(g)
+                    onPressed: canDownloadCard(g)
+                        ? () => downloadCard(context, g, widget.downloadManager,
+                            widget.catalogService, widget.onOpenDownloads)
                         : null,
                     style: ElevatedButton.styleFrom(
                       backgroundColor: ExonColors.textPrimary,

@@ -189,7 +189,7 @@ class StoreCatalogService extends ChangeNotifier {
 
   static const Map<String, String> _headers = <String, String>{
     'User-Agent':
-        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ExonCore/0.2.9 (ConsoleShell)',
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ExonCore/0.2.10 (ConsoleShell)',
     'Accept': '*/*',
   };
 
@@ -734,7 +734,8 @@ class StoreCatalogService extends ChangeNotifier {
     final idx = _games.indexWhere((g) =>
         g.platform == system &&
         !g.isInstalled &&
-        (canonicalTitleKey(g.title) == key ||
+        (RomsGames.replacement(g)?.page.path == game.page.path ||
+            canonicalTitleKey(g.title) == key ||
             canonicalTitleKey(g.title) == canonicalTitleKey(game.title)));
     final prior = idx < 0 ? null : _games[idx];
     final id = prior?.id ??
@@ -868,7 +869,11 @@ class StoreCatalogService extends ChangeNotifier {
         return false;
       }
       if (q.year != null && g.year != q.year) return false;
-      if (q.onlyDownloadable && !g.isDownloadable) return false;
+      if (q.onlyDownloadable &&
+          !g.isDownloadable &&
+          RomsGames.replacement(g) == null) {
+        return false;
+      }
 
       if (needle.isNotEmpty) {
         final PlatformSpec spec = PlatformCatalog.byPlatform(g.platform);

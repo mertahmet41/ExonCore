@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:html/parser.dart' show parse;
 import 'package:http/http.dart' as http;
 import '../models/platform_core.dart';
+import '../models/game.dart';
 
 class WebSystem {
   const WebSystem(this.slug, this.name, [this.count = 0]);
@@ -75,6 +76,41 @@ class WebSystem {
         'sega-pico' || 'sega-super-control-station' => ExonPlatform.sega32x,
         'nintendo-famicom-disk-system' => ExonPlatform.nes,
         'sufami-turbo' => ExonPlatform.snes,
+        'acorn-electron' => ExonPlatform.electron,
+        'acorn-8-bit' => ExonPlatform.bbcb,
+        'apple-ii-gs' => ExonPlatform.apple2gs,
+        'tangerine-oric' => ExonPlatform.oric1,
+        'dragon-data-dragon' => ExonPlatform.dragon32,
+        'robotron-z1013' => ExonPlatform.z1013,
+        'acorn-archimedes' => ExonPlatform.aa3000,
+        'vtech-v-smile' => ExonPlatform.vsmile,
+        'miles-gordon-sam-coupe' => ExonPlatform.samcoupe,
+        'tiger-game-com' => ExonPlatform.gamecom,
+        'tandy-color-computer' => ExonPlatform.coco,
+        'camputers-lynx' => ExonPlatform.lynx48k,
+        'sharp-mz-700' => ExonPlatform.mz700,
+        'memotech-mtx512' => ExonPlatform.mtx512,
+        'bally-pro-arcade-astrocade' => ExonPlatform.astrocde,
+        'pel-varazdin-orao' => ExonPlatform.orao,
+        'vtech-creativision' => ExonPlatform.crvision,
+        'mattel-aquarius' => ExonPlatform.aquarius,
+        'interact-family-computer' => ExonPlatform.interact,
+        'entex-adventure-vision' => ExonPlatform.advision,
+        'hartung-game-master' => ExonPlatform.gmaster,
+        'apple-1' => ExonPlatform.apple1,
+        'casio-loopy' => ExonPlatform.casloopy,
+        'commodore-max-machine' => ExonPlatform.vic10,
+        'luxor-abc-800' => ExonPlatform.abc800c,
+        'rca-studio-ii' => ExonPlatform.studio2,
+        'kaypro-ii' => ExonPlatform.kayproii,
+        'nintendo-64' => ExonPlatform.n64,
+        'playstation-2' => ExonPlatform.ps2,
+        'gamecube' => ExonPlatform.cube,
+        'nintendo-wii' => ExonPlatform.wii,
+        'dreamcast' => ExonPlatform.dreamcast,
+        'microsoft-xbox' => ExonPlatform.xbox,
+        'nokia-n-gage' => ExonPlatform.ngage,
+        'nintendo-3ds' => ExonPlatform.n3ds,
         _ => null
       };
 }
@@ -84,6 +120,33 @@ typedef WebPage = ({List<WebGame> games, bool more});
 
 class RomsGames {
   static const host = 'www.romsgames.net';
+  // Only replace known challenge pages. Keep the user's working sources.
+  static WebGame? replacement(GameEntry game) {
+    if (game.isInstalled ||
+        !game.hasBrokenSource ||
+        game.platform != ExonPlatform.arcade) {
+      return null;
+    }
+    final slug = switch (game.fileName.toLowerCase()) {
+      'captcomm.zip' ||
+      'captain commando (world 911014).zip' =>
+        'captain-commando-world-911014',
+      'punisher.zip' ||
+      'the punisher (world 930422).zip' =>
+        'the-punisher-world-930422',
+      _ => null
+    };
+    if (slug == null) return null;
+    return (
+      system: packaged.firstWhere((s) => s.slug == 'capcom-play-system'),
+      title: game.title,
+      page: Uri.https(host, '/capcom-play-system-rom-$slug/'),
+      cover: Uri.tryParse(game.coverUrl ?? '')?.hasAuthority == true
+          ? Uri.parse(game.coverUrl!)
+          : null
+    );
+  }
+
   static const archiveFormats = {
     'zip',
     '7z',

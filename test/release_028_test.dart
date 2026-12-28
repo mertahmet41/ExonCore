@@ -14,7 +14,7 @@ import 'package:exoncore/ui/roms_download.dart';
 void main() {
   test('Each registered system has a core and accepts its own extensions', () {
     final supported = RomsGames.packaged.where((s) => s.platform != null);
-    expect(supported.length, 68);
+    expect(supported.length, 103);
     for (final s in supported) {
       final spec = PlatformCatalog.byPlatform(s.platform!);
       expect(spec.coreDownloadPath, endsWith('_libretro'));

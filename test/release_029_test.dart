@@ -18,7 +18,7 @@ void main() {
     final paths = await StoragePaths.initialize(customRoot: tmp);
     final catalog = StoreCatalogService(paths: paths);
     final systems = RomsGames.packaged.where((s) => s.platform == null);
-    expect(systems.length, 37);
+    expect(systems.length, 2);
     final zip = ZipEncoder().encode(
         Archive()..addFile(ArchiveFile('readme.txt', 4, [1, 2, 3, 4])))!;
     var starts = 0;
@@ -47,9 +47,9 @@ void main() {
     expect(starts, 0);
     expect(catalog.allGames, isEmpty);
     final files = await other.archives();
-    expect(files.length, 37);
+    expect(files.length, 2);
     await other.removeArchive(files.first);
-    expect((await other.archives()).length, 36);
+    expect((await other.archives()).length, 1);
     await expectLater(other.removeArchive(File('${tmp.path}/unrelated')),
         throwsFormatException);
   });

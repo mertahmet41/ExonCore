@@ -95,7 +95,17 @@ class PhysicalInput {
     if (!active) release();
   }
 
-  void updateDevices(List<InputPad> next) {
+  static final _remoteName =
+      RegExp('tv|kumanda|remote|televizyon|television', caseSensitive: false);
+  void updateDevices(List<InputPad> incoming) {
+    final next = <InputPad>[
+      for (final d in incoming)
+        (
+          id: d.id,
+          name: d.name,
+          remote: d.remote || _remoteName.hasMatch(d.name)
+        )
+    ];
     if (listEquals(devices, next)) return;
     for (final d in devices) {
       if (!next.any((n) => n.id == d.id)) release(d.id);

@@ -44,12 +44,11 @@ class CoreManager {
     if (await libFile.exists()) {
       return libFile;
     }
-    final String taskId = 'core_${platform.name}';
-    await _downloads.enqueueCore(
+    final task = await _downloads.enqueueCore(
       platform: platform,
       downloadUrl: coreDownloadUrlForHost(platform),
     );
-    final String? resolved = await _downloads.waitForCompletion(taskId);
+    final String? resolved = await _downloads.waitForCompletion(task.id);
     if (resolved != null && await File(resolved).exists()) {
       return File(resolved);
     }

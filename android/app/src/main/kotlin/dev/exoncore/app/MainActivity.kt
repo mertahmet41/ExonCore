@@ -24,13 +24,16 @@ class MainActivity : FlutterActivity(), InputManager.InputDeviceListener {
         val next = mutableMapOf<Int,String>()
         for (id in manager.inputDeviceIds.sorted()) {
             val d = manager.getInputDevice(id) ?: continue
-            if (d.isVirtual) continue
+            val remoteName = listOf("tv", "kumanda", "remote", "televizyon", "television").any {
+                d.name.contains(it, ignoreCase = true)
+            }
+            if (d.isVirtual && !remoteName) continue
             val pad = d.supportsSource(InputDevice.SOURCE_GAMEPAD) || d.supportsSource(InputDevice.SOURCE_JOYSTICK)
-            if (!pad && !d.supportsSource(InputDevice.SOURCE_DPAD)) continue
+            if (!remoteName && !pad && !d.supportsSource(InputDevice.SOURCE_DPAD)) continue
             val base = "android:" + d.descriptor
             val key = if (next.containsValue(base)) "$base:$id" else base
             next[id] = key
-            list.add(mapOf("id" to key, "name" to (d.name + " · " + id), "remote" to !pad))
+            list.add(mapOf("id" to key, "name" to (d.name + " · " + id), "remote" to (remoteName || !pad)))
         }
         for ((id,key) in ids) if (next[id] != key) {
             keys.remove(id)
@@ -107,28 +110,6 @@ class MainActivity : FlutterActivity(), InputManager.InputDeviceListener {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "exoncore/archives")
-            .setMethodCallHandler { call, result ->
-                if (call.method != "view") {
-                    result.notImplemented()
-                    return@setMethodCallHandler
-                }
-                try {
-                    val root = File(filesDir, "ExonCore/downloads").canonicalFile
-                    val file = File(call.arguments as String).canonicalFile
-                    require(file.isFile && file.path.startsWith(root.path + File.separator))
-                    val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
-                    val mime = if (file.extension.equals("zip", true)) "application/zip" else "application/octet-stream"
-                    val open = Intent(Intent.ACTION_VIEW).apply {
-                        setDataAndType(uri, mime)
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    }
-                    startActivity(Intent.createChooser(open, "Emülatör seç"))
-                    result.success(true)
-                } catch (error: Exception) {
-                    result.error("ARCHIVE_OPEN", error.message, null)
-                }
-            }
         pads=MethodChannel(flutterEngine.dartExecutor.binaryMessenger,"exoncore/pads")
         pads?.setMethodCallHandler { call,result ->
             when(call.method){

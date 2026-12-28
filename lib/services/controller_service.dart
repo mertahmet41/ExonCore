@@ -45,9 +45,20 @@ class ControllerService extends ChangeNotifier {
     super.dispose();
   }
 
-  String? selectedDevice(String slot) => _selected[slot];
+  String? selectedDevice(String slot) {
+    final assigned = _selected[slot];
+    if (assigned != null) return assigned;
+    if (slot != 'r1' && slot != 'r2') return null;
+    final free =
+        input.devices.where((d) => d.remote && !_selected.containsValue(d.id));
+    return free
+        .skip(slot == 'r2' && !_selected.containsKey('r1') ? 1 : 0)
+        .firstOrNull
+        ?.id;
+  }
+
   String deviceName(String slot) {
-    final id = _selected[slot];
+    final id = selectedDevice(slot);
     if (id == null) return slot == 'p1' ? 'Otomatik' : 'Cihaz seçilmedi';
     return input.devices.where((d) => d.id == id).firstOrNull?.name ??
         '${_labels[slot] ?? id} • Bağlı değil';
@@ -55,9 +66,9 @@ class ControllerService extends ChangeNotifier {
 
   bool connected(ControllerSlot s) =>
       s.mode == ControllerLayoutMode.keyboardPc ||
-      (_selected[s.id] == null
+      (selectedDevice(s.id) == null
           ? s.id == 'p1'
-          : input.devices.any((d) => d.id == _selected[s.id]));
+          : input.devices.any((d) => d.id == selectedDevice(s.id)));
   Future<void> selectDevice(String slot, String? device) async {
     final s = _slots.firstWhere((s) => s.id == slot);
     if (s.mode == ControllerLayoutMode.keyboardPc) return;
@@ -81,7 +92,8 @@ class ControllerService extends ChangeNotifier {
 
   int? deviceSlot(String device) {
     final slot = _slots.indexWhere((s) =>
-        s.mode != ControllerLayoutMode.keyboardPc && _selected[s.id] == device);
+        s.mode != ControllerLayoutMode.keyboardPc &&
+        selectedDevice(s.id) == device);
     if (slot >= 0) return slot;
     if (_slots.isEmpty ||
         _selected.containsKey('p1') ||

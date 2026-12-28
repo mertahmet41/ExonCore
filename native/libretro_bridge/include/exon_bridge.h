@@ -30,6 +30,7 @@ typedef struct ExonFrameInfo {
 EXON_API void    exon_set_directories(const char* system_dir, const char* save_dir);
 
 /* Cekirdek ve oyun yasam dongusu */
+EXON_API void exon_set_mame_media(int32_t slot);
 EXON_API int32_t exon_load_core(const char* core_library_path);
 EXON_API int32_t exon_load_game(const char* rom_path);
 EXON_API void    exon_run_frame(void);

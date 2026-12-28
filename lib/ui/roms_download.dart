@@ -10,6 +10,29 @@ import '../services/roms_games.dart';
 import '../services/store_catalog_service.dart';
 import '../theme/exon_theme.dart';
 
+bool canDownloadCard(GameEntry game) =>
+    game.isDownloadable || RomsGames.replacement(game) != null;
+
+DownloadTask? cardTask(DownloadManager manager, GameEntry game) {
+  final web = RomsGames.replacement(game);
+  return manager.taskById(web == null ? game.id : DownloadManager.webId(web));
+}
+
+Future<void> downloadCard(
+    BuildContext context,
+    GameEntry game,
+    DownloadManager manager,
+    StoreCatalogService catalog,
+    VoidCallback showDownloads) async {
+  final web = RomsGames.replacement(game);
+  if (web != null) {
+    await downloadWebGame(context, web, manager, catalog,
+        showDownloads: showDownloads);
+  } else {
+    await manager.enqueueGame(game);
+  }
+}
+
 GameEntry? installedWebGame(WebGame game, StoreCatalogService catalog) =>
     catalog.allGames
         .where((g) =>
@@ -32,7 +55,10 @@ String webAction(
     return 'İndiriliyor • %${(t.progress * 100).round()}';
   }
   if (installedWebGame(game, catalog) != null) return 'Oyna';
-  if (manager.savedArchive(game) != null) return 'Arşivde';
+  final file = manager.savedArchive(game);
+  if (file != null) {
+    return manager.canInstallArchive(game, file) ? 'Arşivden kur' : 'Arşivde';
+  }
   if (t?.status == DownloadStatus.failed) return 'Yeniden dene';
   return game.system.platform == null ? 'Arşive indir' : 'İndir';
 }
@@ -50,8 +76,17 @@ Future<void> downloadWebGame(BuildContext context, WebGame game,
   }
 
   final saved = manager.savedArchive(game);
-  if (saved != null) {
-    await showArchiveActions(context, manager, saved);
+  if (saved != null && installedWebGame(game, catalog) == null) {
+    if (manager.canInstallArchive(game, saved)) {
+      try {
+        await manager.installArchive(game, catalog);
+        info('${game.title} kütüphaneye kuruldu.');
+      } catch (error) {
+        info('Arşiv kurulamadı. $error');
+      }
+    } else {
+      await showArchiveActions(context, manager, saved);
+    }
     return;
   }
   final id = DownloadManager.webId(game);

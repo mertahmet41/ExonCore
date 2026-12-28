@@ -326,6 +326,9 @@ class _ExonAppShellState extends State<ExonAppShell> {
           systemDir: sysDir.path,
           saveDir: saveDir.path,
         );
+        if (spec.isMame) {
+          widget.ffiService.setMameMedia(spec.mediaSlot(game.localRomPath!));
+        }
         final int coreRc = widget.ffiService.loadCore(coreFile.path);
         if (coreRc != 0) {
           error =
@@ -339,7 +342,9 @@ class _ExonAppShellState extends State<ExonAppShell> {
               error =
                   'FBNeo bu romseti açamadı: $detail\n\nÖneri: Non-Merged FBNeo/MAME kısa romset (.zip) kullanın; NeoGeo oyunları için neogeo.zip dosyası /cores/system/ klasöründe bulunmalıdır.';
             } else {
-              error = 'Oyun açılamadı (kod $gameRc): $detail';
+              error = spec.isMame
+                  ? '${spec.name} açılamadı. Disk, kaset veya kartuş biçimini ve sistem BIOS dosyalarını kontrol et. MAME BIOS dizini: ${p.join(sysDir.path, "mame", "bios")} (sürücü: ${spec.dirName}).\n$detail'
+                  : 'Oyun açılamadı (kod $gameRc): $detail';
             }
           }
         }
@@ -529,12 +534,9 @@ class _ExonAppShellState extends State<ExonAppShell> {
               children: <Widget>[
                 Column(
                   children: <Widget>[
-                    if (_uiTarget.enableTouchVirtualControls ||
-                        MediaQuery.sizeOf(context).width < 1150)
-                      SafeArea(
-                          bottom: false, child: _compactMenu(context, strings))
-                    else
-                      _buildTopBar(context, active, strings),
+                    SafeArea(
+                        bottom: false,
+                        child: _buildTopBar(context, active, strings)),
                     Expanded(
                       child: AnimatedSwitcher(
                         duration: const Duration(milliseconds: 200),
@@ -545,8 +547,8 @@ class _ExonAppShellState extends State<ExonAppShell> {
                         ),
                       ),
                     ),
-                    if (!_uiTarget.enableTouchVirtualControls &&
-                        MediaQuery.sizeOf(context).width >= 900)
+                    if (MediaQuery.sizeOf(context).width >= 900 &&
+                        MediaQuery.sizeOf(context).height >= 500)
                       _buildLegendBar(strings),
                   ],
                 ),
@@ -562,37 +564,39 @@ class _ExonAppShellState extends State<ExonAppShell> {
     }
   }
 
-  Widget _compactMenu(BuildContext context, AppStrings strings) {
-    final tabs = _tabsFor(strings);
-    return Material(
-      color: ExonColors.bg0,
-      child: Row(children: [
-        PopupMenuButton<int>(
-          tooltip: 'Menü',
-          icon: const Icon(Icons.menu),
-          initialValue: _tabIndex,
-          onSelected: (index) => setState(() => _tabIndex = index),
-          itemBuilder: (_) => [
-            for (int i = 0; i < tabs.length; i++)
-              PopupMenuItem(value: i, child: Text(tabs[i].label)),
-          ],
-        ),
-        const ExonLogoMark(size: 24),
-        const SizedBox(width: 10),
-        Expanded(
-            child:
-                Text(tabs[_tabIndex].label, overflow: TextOverflow.ellipsis)),
-        IconButton(
-            tooltip: strings.downloads,
-            icon: const Icon(Icons.download),
-            onPressed: () => _openDownloadDrawer(context)),
-        IconButton(
-            tooltip: 'Profil',
-            icon: const Icon(Icons.account_circle_outlined),
-            onPressed: () =>
-                setState(() => _stage = _ShellStage.profileSelect)),
-      ]),
-    );
+  final _tabKeys = List.generate(6, (_) => GlobalKey());
+  int? _revealed;
+  Widget _tabStrip(List<_TabDef> tabs, {required bool narrow}) {
+    if (narrow && _revealed != _tabIndex) {
+      _revealed = _tabIndex;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final selected = _tabKeys[_tabIndex].currentContext;
+        if (mounted && selected != null) {
+          Scrollable.ensureVisible(selected,
+              alignment: .5,
+              duration: const Duration(milliseconds: 200),
+              curve: Curves.easeOutCubic);
+        }
+      });
+    }
+    if (!narrow) _revealed = null;
+    final tv = _uiTarget.target == ExonBuildTarget.tv;
+    final row = Row(mainAxisSize: MainAxisSize.min, children: [
+      if (!_uiTarget.enableTouchVirtualControls) ...[
+        ExonKbdChip(label: tv ? 'LB' : 'Q', subtle: true),
+        const SizedBox(width: 6)
+      ],
+      for (int i = 0; i < tabs.length; i++)
+        KeyedSubtree(key: _tabKeys[i], child: _buildTabButton(i, tabs[i])),
+      if (!_uiTarget.enableTouchVirtualControls) ...[
+        const SizedBox(width: 6),
+        ExonKbdChip(label: tv ? 'RB' : 'E', subtle: true)
+      ],
+    ]);
+    return narrow
+        ? SingleChildScrollView(scrollDirection: Axis.horizontal, child: row)
+        : FittedBox(
+            fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: row);
   }
 
   Widget _buildTopBar(
@@ -606,223 +610,236 @@ class _ExonAppShellState extends State<ExonAppShell> {
         active.avatarImagePath!.isNotEmpty &&
         File(active.avatarImagePath!).existsSync();
 
+    final width = MediaQuery.sizeOf(context).width;
+    final narrow = width < 1100;
+    final small = width < 600;
+    final short = MediaQuery.sizeOf(context).height < 430;
+    final stacked = narrow && !short;
     return Container(
-      height: 64,
-      padding: const EdgeInsets.symmetric(horizontal: 24),
+      padding: EdgeInsets.symmetric(horizontal: narrow ? 10 : 24),
       decoration: const BoxDecoration(
-        color: ExonColors.bg0,
-        border: Border(bottom: BorderSide(color: ExonColors.line)),
-      ),
-      child: Row(
-        children: <Widget>[
-          const ExonLogoMark(size: 28),
-          const SizedBox(width: 10),
-          RichText(
-            text: const TextSpan(
-              style: TextStyle(
-                fontSize: 16.5,
-                letterSpacing: 3.4,
-                fontWeight: FontWeight.w800,
-                color: ExonColors.textPrimary,
-              ),
-              children: <InlineSpan>[
-                TextSpan(text: 'EXON'),
-                TextSpan(
-                  text: 'CORE',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w300,
-                    color: ExonColors.textSecondary,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 24),
-          Expanded(
-              child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: Row(children: [
-                    ExonKbdChip(
-                        label:
-                            _uiTarget.target == ExonBuildTarget.tv ? 'LB' : 'Q',
-                        subtle: true),
-                    const SizedBox(width: 6),
-                    for (int i = 0; i < tabs.length; i++)
-                      _buildTabButton(i, tabs[i]),
-                    const SizedBox(width: 6),
-                    ExonKbdChip(
-                        label:
-                            _uiTarget.target == ExonBuildTarget.tv ? 'RB' : 'E',
-                        subtle: true),
-                  ]))),
-          if (_availableUpdate != null && _availableUpdate!.hasUpdate)
-            Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: InkWell(
-                onTap: () => _openSettings(SettingsSection.updates),
-                borderRadius: BorderRadius.circular(999),
-                child: ExonStatusPill(
-                  label: 'Güncelleme ${_availableUpdate!.latestTag}',
-                  tone: PillTone.ok,
-                ),
-              ),
-            ),
-          AnimatedBuilder(
-            animation: widget.controllerService,
-            builder: (BuildContext _, Widget? __) {
-              final int conn = widget.controllerService.slots
-                  .where(widget.controllerService.connected)
-                  .length;
-              return InkWell(
-                onTap: () => setState(() => _tabIndex = 4),
-                borderRadius: BorderRadius.circular(6),
-                child: Padding(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                  child: Row(
-                    children: <Widget>[
-                      const Icon(Icons.sports_esports_outlined,
-                          size: 16, color: ExonColors.textSecondary),
-                      const SizedBox(width: 5),
-                      Text('$conn',
-                          style: const TextStyle(
-                              fontSize: 13, color: ExonColors.textSecondary)),
+          color: ExonColors.bg0,
+          border: Border(bottom: BorderSide(color: ExonColors.line))),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        SizedBox(
+            height: narrow ? 48 : 64,
+            child: Row(children: <Widget>[
+              const ExonLogoMark(size: 28),
+              if (!short && width >= 340) ...[
+                const SizedBox(width: 10),
+                RichText(
+                  text: const TextSpan(
+                    style: TextStyle(
+                      fontSize: 16.5,
+                      letterSpacing: 3.4,
+                      fontWeight: FontWeight.w800,
+                      color: ExonColors.textPrimary,
+                    ),
+                    children: <InlineSpan>[
+                      TextSpan(text: 'EXON'),
+                      TextSpan(
+                        text: 'CORE',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w300,
+                          color: ExonColors.textSecondary,
+                        ),
+                      ),
                     ],
                   ),
                 ),
-              );
-            },
-          ),
-          AnimatedBuilder(
-            animation: widget.downloadManager,
-            builder: (BuildContext _, Widget? __) {
-              final List<DownloadTask> activeList = widget.downloadManager.queue
-                  .where(
-                      (DownloadTask t) => t.status != DownloadStatus.completed)
-                  .toList();
-              final DownloadTask? first = activeList
-                      .where((t) => t.status == DownloadStatus.downloading)
-                      .firstOrNull ??
-                  activeList.firstOrNull;
-              return InkWell(
-                onTap: () => _openDownloadDrawer(context),
-                borderRadius: BorderRadius.circular(6),
-                child: Padding(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              ],
+              SizedBox(width: narrow ? 6 : 24),
+              if (stacked)
+                const Spacer()
+              else
+                Expanded(child: _tabStrip(tabs, narrow: narrow)),
+              if (!narrow &&
+                  _availableUpdate != null &&
+                  _availableUpdate!.hasUpdate)
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: InkWell(
+                    onTap: () => _openSettings(SettingsSection.updates),
+                    borderRadius: BorderRadius.circular(999),
+                    child: ExonStatusPill(
+                      label: 'Güncelleme ${_availableUpdate!.latestTag}',
+                      tone: PillTone.ok,
+                    ),
+                  ),
+                ),
+              AnimatedBuilder(
+                animation: widget.controllerService,
+                builder: (BuildContext _, Widget? __) {
+                  final int conn = widget.controllerService.slots
+                      .where(widget.controllerService.connected)
+                      .length;
+                  return InkWell(
+                    onTap: () => setState(() => _tabIndex = 4),
+                    borderRadius: BorderRadius.circular(6),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 8),
+                      child: Row(
+                        children: <Widget>[
+                          const Icon(Icons.sports_esports_outlined,
+                              size: 16, color: ExonColors.textSecondary),
+                          const SizedBox(width: 5),
+                          Text('$conn',
+                              style: const TextStyle(
+                                  fontSize: 13,
+                                  color: ExonColors.textSecondary)),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+              AnimatedBuilder(
+                animation: widget.downloadManager,
+                builder: (BuildContext _, Widget? __) {
+                  final List<DownloadTask> activeList = widget
+                      .downloadManager.queue
+                      .where((DownloadTask t) =>
+                          t.status != DownloadStatus.completed)
+                      .toList();
+                  final DownloadTask? first = activeList
+                          .where((t) => t.status == DownloadStatus.downloading)
+                          .firstOrNull ??
+                      activeList.firstOrNull;
+                  return InkWell(
+                    onTap: () => _openDownloadDrawer(context),
+                    borderRadius: BorderRadius.circular(6),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 8),
+                      child: Row(
+                        children: <Widget>[
+                          Icon(
+                            Icons.download,
+                            size: 16,
+                            color: first != null
+                                ? ExonColors.warn
+                                : ExonColors.textSecondary,
+                          ),
+                          const SizedBox(width: 6),
+                          if (!small)
+                            Text(
+                              first != null
+                                  ? first.status == DownloadStatus.failed
+                                      ? 'Hata'
+                                      : first.status ==
+                                              DownloadStatus.waitingNetwork
+                                          ? 'Ağ bekleniyor'
+                                          : first.status ==
+                                                  DownloadStatus.paused
+                                              ? 'Duraklatıldı'
+                                              : '%${(first.progress * 100).round()}'
+                                  : strings.downloads,
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontFamily: first != null ? 'monospace' : null,
+                                color: first != null
+                                    ? ExonColors.warn
+                                    : ExonColors.textSecondary,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+              if (!small) ...[
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
                   child: Row(
                     children: <Widget>[
                       Icon(
-                        Icons.download,
-                        size: 16,
-                        color: first != null
-                            ? ExonColors.warn
-                            : ExonColors.textSecondary,
+                        _isOnline ? Icons.wifi : Icons.wifi_off,
+                        size: 15,
+                        color: _isOnline
+                            ? ExonColors.textSecondary
+                            : ExonColors.err,
                       ),
-                      const SizedBox(width: 6),
+                      const SizedBox(width: 5),
                       Text(
-                        first != null
-                            ? first.status == DownloadStatus.failed
-                                ? 'Hata'
-                                : first.status == DownloadStatus.waitingNetwork
-                                    ? 'Ağ bekleniyor'
-                                    : first.status == DownloadStatus.paused
-                                        ? 'Duraklatıldı'
-                                        : '%${(first.progress * 100).round()}'
-                            : strings.downloads,
+                        _isOnline ? strings.online : strings.offline,
                         style: TextStyle(
-                          fontSize: 13,
-                          fontFamily: first != null ? 'monospace' : null,
-                          color: first != null
-                              ? ExonColors.warn
-                              : ExonColors.textSecondary,
+                          fontSize: 12.5,
+                          color: _isOnline
+                              ? ExonColors.textSecondary
+                              : ExonColors.err,
                         ),
                       ),
                     ],
                   ),
                 ),
-              );
-            },
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            child: Row(
-              children: <Widget>[
-                Icon(
-                  _isOnline ? Icons.wifi : Icons.wifi_off,
-                  size: 15,
-                  color: _isOnline ? ExonColors.textSecondary : ExonColors.err,
-                ),
-                const SizedBox(width: 5),
-                Text(
-                  _isOnline ? strings.online : strings.offline,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    color:
-                        _isOnline ? ExonColors.textSecondary : ExonColors.err,
+                Container(width: 1, height: 22, color: ExonColors.line),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Text(
+                    _clockText,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                      color: ExonColors.textPrimary,
+                    ),
                   ),
                 ),
               ],
-            ),
-          ),
-          Container(width: 1, height: 22, color: ExonColors.line),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Text(
-              _clockText,
-              style: const TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w500,
-                color: ExonColors.textPrimary,
-              ),
-            ),
-          ),
-          if (active != null)
-            InkWell(
-              onTap: () => setState(() => _stage = _ShellStage.profileSelect),
-              borderRadius: BorderRadius.circular(999),
-              child: Tooltip(
-                message: '${active.displayName} • ${strings.switchProfile}',
-                child: Container(
-                  width: 34,
-                  height: 34,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: Color(active.avatarColorHex),
-                    border: Border.all(color: ExonColors.line2),
+              if (active != null)
+                InkWell(
+                  onTap: () =>
+                      setState(() => _stage = _ShellStage.profileSelect),
+                  borderRadius: BorderRadius.circular(999),
+                  child: Tooltip(
+                    message: '${active.displayName} • ${strings.switchProfile}',
+                    child: Container(
+                      width: 34,
+                      height: 34,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: Color(active.avatarColorHex),
+                        border: Border.all(color: ExonColors.line2),
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      alignment: Alignment.center,
+                      child: hasAvatarImg
+                          ? Image.file(
+                              File(active.avatarImagePath!),
+                              fit: BoxFit.cover,
+                              width: 34,
+                              height: 34,
+                            )
+                          : Text(
+                              active.initials,
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w800,
+                                color: Colors.white,
+                              ),
+                            ),
+                    ),
                   ),
-                  clipBehavior: Clip.antiAlias,
-                  alignment: Alignment.center,
-                  child: hasAvatarImg
-                      ? Image.file(
-                          File(active.avatarImagePath!),
-                          fit: BoxFit.cover,
-                          width: 34,
-                          height: 34,
-                        )
-                      : Text(
-                          active.initials,
-                          style: const TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w800,
-                            color: Colors.white,
-                          ),
-                        ),
                 ),
-              ),
-            ),
-        ],
-      ),
+            ])),
+        if (stacked)
+          Align(
+              alignment: Alignment.centerLeft,
+              child: _tabStrip(tabs, narrow: true)),
+      ]),
     );
   }
 
   Widget _buildTabButton(int i, _TabDef t) {
     final bool active = i == _tabIndex;
     return InkWell(
+      focusColor: ExonColors.accentSoft,
       onTap: () => setState(() => _tabIndex = i),
       borderRadius: BorderRadius.circular(6),
-      child: Container(
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOutCubic,
         height: 44,
         padding: const EdgeInsets.symmetric(horizontal: 13),
         decoration: BoxDecoration(

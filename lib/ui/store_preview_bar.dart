@@ -512,7 +512,7 @@ class _StoreViewState extends State<StoreView> {
                       final GameEntry g = games[i < split ? i : i - firstBatch];
                       widget.catalogService.artworkFor(g);
                       final DownloadTask? dl =
-                          widget.downloadManager.taskById(g.id);
+                          cardTask(widget.downloadManager, g);
                       return _StoreVitrinCard(
                         game: g,
                         task: dl,
@@ -796,7 +796,7 @@ class _StoreViewState extends State<StoreView> {
   }
 
   Future<void> _activate(GameEntry g) async {
-    final dl = widget.downloadManager.taskById(g.id);
+    final dl = cardTask(widget.downloadManager, g);
     if (g.isInstalled) {
       widget.onLaunchGame(g);
       return;
@@ -812,6 +812,11 @@ class _StoreViewState extends State<StoreView> {
       return;
     }
     try {
+      if (RomsGames.replacement(g) != null) {
+        await downloadCard(context, g, widget.downloadManager,
+            widget.catalogService, widget.onOpenDownloads);
+        return;
+      }
       if (g.hasBrokenSource ||
           (dl?.status == DownloadStatus.failed && dl?.url == g.downloadUrl)) {
         final source =
@@ -837,7 +842,7 @@ class _StoreViewState extends State<StoreView> {
         }
       }
       if (!mounted) return;
-      if (!g.isDownloadable) {
+      if (!canDownloadCard(g)) {
         widget.onOpenSourcesSettings();
         return;
       }
@@ -853,7 +858,7 @@ class _StoreViewState extends State<StoreView> {
 
   Widget _feature(GameEntry g, bool compact) {
     widget.catalogService.artworkFor(g);
-    final dl = widget.downloadManager.taskById(g.id);
+    final dl = cardTask(widget.downloadManager, g);
     final active = dl != null &&
         dl.status != DownloadStatus.completed &&
         dl.status != DownloadStatus.failed;
@@ -917,14 +922,14 @@ class _StoreViewState extends State<StoreView> {
                                         ? Icons.play_arrow
                                         : active
                                             ? Icons.downloading
-                                            : g.isDownloadable
+                                            : canDownloadCard(g)
                                                 ? Icons.download
                                                 : Icons.source),
                                     label: Text(g.isInstalled
                                         ? 'Oyna'
                                         : active
                                             ? 'İndirmeleri Aç'
-                                            : g.isDownloadable
+                                            : canDownloadCard(g)
                                                 ? 'Kütüphaneye Ekle ve Yükle'
                                                 : g.hasBrokenSource
                                                     ? 'Kaynağı değiştir'
@@ -1026,13 +1031,14 @@ class _StoreVitrinCardState extends State<_StoreVitrinCard> {
 
     Color ctaColor = ExonColors.accentText;
     IconData ctaIcon = Icons.download;
-    String ctaText = widget.game.hasBrokenSource
-        ? 'Kaynağı değiştir'
-        : t?.status == DownloadStatus.failed
-            ? 'Yeniden dene / kaynak değiştir'
-            : widget.game.isDownloadable
-                ? 'İndir ve Yükle'
-                : 'Kaynakları Aç';
+    String ctaText =
+        widget.game.hasBrokenSource && !canDownloadCard(widget.game)
+            ? 'Kaynağı değiştir'
+            : t?.status == DownloadStatus.failed
+                ? 'Yeniden dene / kaynak değiştir'
+                : canDownloadCard(widget.game)
+                    ? 'İndir ve Yükle'
+                    : 'Kaynakları Aç';
     if (widget.game.isInstalled) {
       ctaColor = ExonColors.ok;
       ctaIcon = Icons.play_arrow;

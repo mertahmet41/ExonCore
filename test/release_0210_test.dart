@@ -1,0 +1,56 @@
+import 'package:exoncore/models/game.dart';
+import 'package:exoncore/models/platform_core.dart';
+import 'dart:io';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:exoncore/services/controller_service.dart';
+import 'package:exoncore/services/roms_games.dart';
+import 'package:exoncore/services/storage_paths.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late Directory dir;
+  late StoragePaths paths;
+  setUp(() async {
+    dir = await Directory.systemTemp.createTemp('exon024_');
+    paths = await StoragePaths.initialize(customRoot: dir);
+  });
+  tearDown(() async {
+    await dir.delete(recursive: true);
+  });
+
+  test('Named remotes are detected and manual assignment wins', () async {
+    final c = ControllerService(paths);
+    await c.load();
+    c.input.updateDevices([
+      for (final name in ['TV Box', 'Akıllı Kumanda', 'Wireless Controller'])
+        (id: name, name: name, remote: false)
+    ]);
+    expect(c.selectedDevice('r1'), 'TV Box');
+    expect(c.selectedDevice('r2'), 'Akıllı Kumanda');
+    await c.selectDevice('p2', 'TV Box');
+    expect(c.selectedDevice('r1'), 'Akıllı Kumanda');
+    expect(c.selectedDevice('r2'), isNull);
+    expect(c.deviceSlot('TV Box'), 1);
+  });
+  test('Only known broken World releases use replacement pages', () {
+    for (final e in [
+      ('captcomm.zip', 7529, 'captain-commando-world-911014'),
+      ('punisher.zip', 5107, 'the-punisher-world-930422')
+    ]) {
+      final game = GameEntry(
+          id: e.$1,
+          title: e.$1,
+          platform: ExonPlatform.arcade,
+          genre: 'Arcade',
+          year: 1991,
+          sizeBytes: e.$2,
+          fileName: e.$1,
+          originalDescription: '',
+          downloadUrl:
+              'https://archive.org/download/cadillacs-and-dinosaurs-world-930201/${e.$1}');
+      expect(RomsGames.replacement(game)?.page.path,
+          '/capcom-play-system-rom-${e.$3}/');
+      expect(RomsGames.replacement(game.copyWith(isInstalled: true)), isNull);
+    }
+  });
+}

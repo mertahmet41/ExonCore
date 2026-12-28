@@ -264,10 +264,10 @@ void main() {
               genre: 'Arcade',
               year: 1991,
               sizeBytes: 7529,
-              fileName: 'captcomm.zip',
+              fileName: 'captcomm-unknown.zip',
               originalDescription: 'Test',
               downloadUrl:
-                  'https://archive.org/download/cadillacs-and-dinosaurs-world-930201/captcomm.zip')
+                  'https://archive.org/download/cadillacs-and-dinosaurs-world-930201/captcomm-unknown.zip')
         ]);
       await tester.pumpWidget(MaterialApp(
           theme: ExonTheme.build(),

@@ -38,6 +38,8 @@
   }
 #endif
 
+#include "hw_video.h"
+
 namespace {
 
 struct retro_system_info {
@@ -134,6 +136,7 @@ std::mutex g_mtx;
 LibHandle g_lib = nullptr;
 CoreApi g_api{};
 bool g_game_loaded = false;
+const char* g_mame_media = "cart";
 std::unordered_map<std::string, std::string> g_core_options;
 unsigned g_src_pixel_format = RETRO_PIXEL_FORMAT_0RGB1555;
 ExonFrameInfo g_frame_info{320, 240, 3, 60.0, 44100.0};
@@ -213,6 +216,16 @@ void cb_log_printf(int /*level*/, const char* /*fmt*/, ...) {}
 
 bool cb_environment(unsigned cmd, void* data) {
   switch (cmd) {
+    case 14: // RETRO_ENVIRONMENT_SET_HW_RENDER
+      return hwvideo::request(static_cast<hwvideo::Callbacks*>(data));
+    case 56: // RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER
+      if(!data) return false;
+#if defined(_WIN32)
+      *static_cast<unsigned*>(data)=3; // OpenGL core
+#else
+      *static_cast<unsigned*>(data)=4; // GLES 3
+#endif
+      return true;
     case RETRO_ENV_GET_CAN_DUPE:
       if (data) *reinterpret_cast<bool*>(data) = true;
       return true;
@@ -235,13 +248,21 @@ bool cb_environment(unsigned cmd, void* data) {
     case RETRO_ENV_GET_VARIABLE: {
       auto* variable = static_cast<retro_variable*>(data);
       if (!variable || !variable->key) return false;
-      // The PV-1000 driver uses a raw cartridge in roms/pv1000/.
+      // MAME uses the parent directory as driver and the selected media slot.
       if (std::strcmp(variable->key, "mame_softlists_enable") == 0) {
         variable->value = "disabled";
         return true;
       }
       if (std::strcmp(variable->key, "mame_media_type") == 0) {
-        variable->value = "cart";
+        variable->value = g_mame_media;
+        return true;
+      }
+      if (std::strcmp(variable->key, "parallel-n64-gfxplugin") == 0) {
+        variable->value = "angrylion";
+        return true;
+      }
+      if (std::strcmp(variable->key, "parallel-n64-rspplugin") == 0) {
+        variable->value = "cxd4";
         return true;
       }
       const auto found = g_core_options.find(variable->key);
@@ -294,6 +315,12 @@ bool cb_environment(unsigned cmd, void* data) {
 
 void cb_video_refresh(const void* data, unsigned width, unsigned height, size_t pitch) {
   if (!data || width == 0 || height == 0) return; /* dupe frame -> onceki kareyi koru */
+  if (reinterpret_cast<uintptr_t>(data) == UINTPTR_MAX) {
+    if(hwvideo::read(width,height,g_video_rgba)){
+      g_frame_info.width=width;g_frame_info.height=height;g_frame_info.pixel_format=3;
+    }
+    return;
+  }
   g_video_rgba.resize(static_cast<size_t>(width) * height * 4);
   const auto* src = reinterpret_cast<const uint8_t*>(data);
   uint8_t* dst = g_video_rgba.data();
@@ -394,8 +421,14 @@ EXON_API const char* exon_get_last_error(void) {
   return g_last_error.c_str();
 }
 
+EXON_API void exon_set_mame_media(int32_t slot) {
+  g_mame_media = slot == 1 ? "cass" : slot == 2 ? "flop" : "cart";
+}
+
 EXON_API int32_t exon_load_core(const char* core_library_path) {
   std::lock_guard<std::mutex> lock(g_mtx);
+  hwvideo::Restore restore;
+  if(hwvideo::cb.reset) hwvideo::bind();
   g_last_error.clear();
   if (!core_library_path || !core_library_path[0]) {
     g_last_error = "Cekirdek dosya yolu bos.";
@@ -404,6 +437,7 @@ EXON_API int32_t exon_load_core(const char* core_library_path) {
 
   if (g_lib) {
     if (g_game_loaded && g_api.unload_game) g_api.unload_game();
+    hwvideo::close();
     if (g_api.deinit) g_api.deinit();
     close_lib(g_lib);
     g_lib = nullptr;
@@ -462,6 +496,8 @@ EXON_API int32_t exon_load_core(const char* core_library_path) {
 
 EXON_API int32_t exon_load_game(const char* rom_path) {
   std::lock_guard<std::mutex> lock(g_mtx);
+  hwvideo::Restore restore;
+  if(hwvideo::cb.reset) hwvideo::bind();
   g_last_error.clear();
   if (!g_lib) {
     g_last_error = "Oyun yuklenmeden once sistem cekirdegi yuklenmelidir.";
@@ -510,6 +546,7 @@ EXON_API int32_t exon_load_game(const char* rom_path) {
   }
 
   if (!g_api.load_game(&info)) {
+    hwvideo::close();
     g_last_error = std::string("Cekirdek bu ROM dosyasini acamadi (desteklenen uzantilar: ") +
                    (sys_info.valid_extensions ? sys_info.valid_extensions : "bilinmiyor") + ").";
     return -6;
@@ -521,6 +558,13 @@ EXON_API int32_t exon_load_game(const char* rom_path) {
 
   retro_system_av_info av{};
   g_api.get_system_av_info(&av);
+  if(!hwvideo::start(av.geometry.max_width?av.geometry.max_width:av.geometry.base_width,
+                     av.geometry.max_height?av.geometry.max_height:av.geometry.base_height)){
+    g_api.unload_game();
+    hwvideo::close();
+    g_last_error="OpenGL kare tamponu olusturulamadi.";
+    return -7;
+  }
   g_frame_info.width = av.geometry.base_width > 0 ? av.geometry.base_width : 320;
   g_frame_info.height = av.geometry.base_height > 0 ? av.geometry.base_height : 240;
   g_frame_info.fps = av.timing.fps > 0 ? av.timing.fps : 60.0;
@@ -539,6 +583,8 @@ EXON_API int32_t exon_load_game(const char* rom_path) {
 
 EXON_API void exon_run_frame(void) {
   std::lock_guard<std::mutex> lock(g_mtx);
+  hwvideo::Restore restore;
+  if(hwvideo::cb.reset) hwvideo::bind();
   if (g_lib && g_game_loaded && g_api.run) {
     g_api.run();
   }
@@ -546,6 +592,8 @@ EXON_API void exon_run_frame(void) {
 
 EXON_API void exon_unload_game(void) {
   std::lock_guard<std::mutex> lock(g_mtx);
+  hwvideo::Restore restore;
+  if(hwvideo::cb.reset) hwvideo::bind();
   if (g_lib && g_game_loaded && g_api.unload_game) {
     g_api.unload_game();
     g_game_loaded = false;
@@ -557,8 +605,11 @@ EXON_API void exon_unload_game(void) {
 
 EXON_API void exon_unload_core(void) {
   std::lock_guard<std::mutex> lock(g_mtx);
+  hwvideo::Restore restore;
+  if(hwvideo::cb.reset) hwvideo::bind();
   if (g_lib) {
     if (g_game_loaded && g_api.unload_game) g_api.unload_game();
+    hwvideo::close();
     if (g_api.deinit) g_api.deinit();
     close_lib(g_lib);
     g_lib = nullptr;
@@ -605,6 +656,8 @@ EXON_API size_t exon_drain_audio_samples(int16_t* out_stereo_pcm, size_t max_fra
 
 EXON_API int32_t exon_save_state_to_file(const char* state_file_path) {
   std::lock_guard<std::mutex> lock(g_mtx);
+  hwvideo::Restore restore;
+  if(hwvideo::cb.reset) hwvideo::bind();
   g_last_error.clear();
   if (!g_lib || !g_game_loaded || !state_file_path || !state_file_path[0]) {
     g_last_error = "Kayit alinacak aktif oyun yok.";
@@ -663,6 +716,8 @@ EXON_API int32_t exon_save_state_to_file(const char* state_file_path) {
 
 EXON_API int32_t exon_load_state_from_file(const char* state_file_path) {
   std::lock_guard<std::mutex> lock(g_mtx);
+  hwvideo::Restore restore;
+  if(hwvideo::cb.reset) hwvideo::bind();
   g_last_error.clear();
   if (!g_lib || !g_game_loaded || !state_file_path || !state_file_path[0]) {
     g_last_error = "Kayit yuklenecek aktif oyun yok.";
