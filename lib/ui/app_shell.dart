@@ -885,39 +885,48 @@ class _ExonAppShellState extends State<ExonAppShell> {
       ),
       child: Row(
         children: <Widget>[
-          ExonKbdChip(label: strings.legendArrows),
-          const SizedBox(width: 6),
-          Text(strings.legendNavigate,
-              style: const TextStyle(
-                  fontSize: 12, color: ExonColors.textSecondary)),
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 12),
-            child: Text('•', style: TextStyle(color: ExonColors.textMuted)),
-          ),
-          ExonKbdChip(label: tv ? 'OK' : 'Enter'),
-          const SizedBox(width: 6),
-          Text(strings.legendSelect,
-              style: const TextStyle(
-                  fontSize: 12, color: ExonColors.textSecondary)),
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 12),
-            child: Text('•', style: TextStyle(color: ExonColors.textMuted)),
-          ),
-          ExonKbdChip(label: tv ? 'LB / RB' : 'Q / E'),
-          const SizedBox(width: 6),
-          Text(strings.legendTabs,
-              style: const TextStyle(
-                  fontSize: 12, color: ExonColors.textSecondary)),
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 12),
-            child: Text('•', style: TextStyle(color: ExonColors.textMuted)),
-          ),
-          ExonKbdChip(label: tv ? 'Geri' : 'Esc'),
-          const SizedBox(width: 6),
-          Text(strings.legendBack,
-              style: const TextStyle(
-                  fontSize: 12, color: ExonColors.textSecondary)),
-          const Spacer(),
+          Expanded(
+              child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    ExonKbdChip(label: strings.legendArrows),
+                    const SizedBox(width: 6),
+                    Text(strings.legendNavigate,
+                        style: const TextStyle(
+                            fontSize: 12, color: ExonColors.textSecondary)),
+                    const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 12),
+                      child: Text('•',
+                          style: TextStyle(color: ExonColors.textMuted)),
+                    ),
+                    ExonKbdChip(label: tv ? 'OK' : 'Enter'),
+                    const SizedBox(width: 6),
+                    Text(strings.legendSelect,
+                        style: const TextStyle(
+                            fontSize: 12, color: ExonColors.textSecondary)),
+                    const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 12),
+                      child: Text('•',
+                          style: TextStyle(color: ExonColors.textMuted)),
+                    ),
+                    ExonKbdChip(label: tv ? 'LB / RB' : 'Q / E'),
+                    const SizedBox(width: 6),
+                    Text(strings.legendTabs,
+                        style: const TextStyle(
+                            fontSize: 12, color: ExonColors.textSecondary)),
+                    const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 12),
+                      child: Text('•',
+                          style: TextStyle(color: ExonColors.textMuted)),
+                    ),
+                    ExonKbdChip(label: tv ? 'Geri' : 'Esc'),
+                    const SizedBox(width: 6),
+                    Text(strings.legendBack,
+                        style: const TextStyle(
+                            fontSize: 12, color: ExonColors.textSecondary)),
+                  ]))),
+          const SizedBox(width: 16),
           Text(
             'ExonCore v${widget.updateService.currentVersion} • ${_uiTarget.displayLabel}',
             style: const TextStyle(fontSize: 11.5, color: ExonColors.textMuted),

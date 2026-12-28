@@ -620,7 +620,8 @@ class _EmptyHomeState extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Center(
-      child: Container(
+      child: SingleChildScrollView(
+          child: Container(
         constraints: const BoxConstraints(maxWidth: 540),
         padding: const EdgeInsets.all(32),
         decoration: BoxDecoration(
@@ -655,7 +656,7 @@ class _EmptyHomeState extends StatelessWidget {
             ),
           ],
         ),
-      ),
+      )),
     );
   }
 }
