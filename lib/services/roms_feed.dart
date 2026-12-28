@@ -112,8 +112,10 @@ class RomsFeed extends ChangeNotifier {
         }
         if (added > 0) break;
       }
-    } catch (e) {
-      if (generation == _generation) error = 'RomsGames listesi alınamadı. $e';
+    } catch (_) {
+      if (generation == _generation) {
+        error = 'Çevrimiçi oyun listesi alınamadı. Bağlantıyı kontrol edin.';
+      }
     } finally {
       if (generation == _generation) {
         loading = false;

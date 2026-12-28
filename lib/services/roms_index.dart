@@ -24,9 +24,9 @@ class RomsIndex {
 
   int get length => systems.fold(0, (n, s) => n + s.count);
 
-  CatalogPosition locate(int index, [WebSystem? only]) {
+  CatalogPosition locate(int index, [WebSystem? only, List<WebSystem>? group]) {
     if (index < 0) throw RangeError.index(index, systems);
-    for (final s in only == null ? systems : [only]) {
+    for (final s in only == null ? (group ?? systems) : [only]) {
       if (index < s.count) {
         return (system: s, page: index ~/ size + 1, offset: index % size);
       }

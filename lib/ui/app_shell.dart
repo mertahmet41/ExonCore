@@ -1,3 +1,4 @@
+import '../services/roms_games.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -117,6 +118,7 @@ class _ExonAppShellState extends State<ExonAppShell> {
 
   _ShellStage _stage = _ShellStage.boot;
   int _tabIndex = 0;
+  WebSystem? _storeSystem;
   GameEntry? _runningGame;
   String _runningSavePath = '';
   String? _launchError;
@@ -961,6 +963,7 @@ class _ExonAppShellState extends State<ExonAppShell> {
       case 1:
         return StoreView(
           webCatalog: true,
+          initialSystem: _storeSystem,
           catalogService: widget.catalogService,
           downloadManager: widget.downloadManager,
           profileService: widget.profileService,
@@ -984,6 +987,13 @@ class _ExonAppShellState extends State<ExonAppShell> {
         );
       case 3:
         return PlatformsView(
+          onOpenStore: (system) {
+            widget.catalogService.resetFilters();
+            setState(() {
+              _storeSystem = system;
+              _tabIndex = 1;
+            });
+          },
           onLaunch: _launchGame,
           downloads: widget.downloadManager,
           coreManager: widget.coreManager,

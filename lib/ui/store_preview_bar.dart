@@ -2,7 +2,7 @@ import '../services/roms_index.dart';
 import '../services/roms_games.dart';
 import '../services/roms_feed.dart';
 import 'roms_download.dart';
-import 'roms_games_view.dart';
+
 import 'widgets/exon_motion.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -25,6 +25,7 @@ class StoreView extends StatefulWidget {
     super.key,
     required this.catalogService,
     this.webCatalog = false,
+    this.initialSystem,
     this.webReader = RomsGames.read,
     required this.downloadManager,
     required this.profileService,
@@ -36,6 +37,7 @@ class StoreView extends StatefulWidget {
   });
 
   final bool webCatalog;
+  final WebSystem? initialSystem;
   final Future<String> Function(Uri) webReader;
   final StoreCatalogService catalogService;
   final DownloadManager downloadManager;
@@ -53,15 +55,26 @@ class StoreView extends StatefulWidget {
 class _StoreViewState extends State<StoreView> {
   late final _web = RomsFeed(read: widget.webReader);
   late final _index = RomsIndex(widget.webReader);
-  late String _source = widget.webCatalog ? 'site' : 'all';
-  bool get _indexed =>
-      _source == 'site' &&
-      widget.catalogService.query.searchText.trim().isEmpty;
-  WebSystem? _specific;
+  bool get _indexed {
+    final q = widget.catalogService.query;
+    return widget.webCatalog &&
+        q.searchText.trim().isEmpty &&
+        q.genre == null &&
+        q.year == null;
+  }
+
+  late WebSystem? _specific = widget.initialSystem;
+  void _platform(ExonPlatform? value) {
+    setState(() => _specific = null);
+    widget.catalogService.updateQuery(widget.catalogService.query
+        .copyWith(platform: value, clearPlatform: value == null));
+    _syncWeb();
+  }
+
   void _syncWeb() {
     if (widget.webCatalog) {
       _web.configure(widget.catalogService.query,
-          system: _specific, enabled: _source != 'local' && !_indexed);
+          system: _specific, enabled: !_indexed);
     }
   }
 
@@ -110,11 +123,43 @@ class _StoreViewState extends State<StoreView> {
       builder: (BuildContext context, Widget? _) {
         final StoreQuery q = widget.catalogService.query;
         final List<GameEntry> all = widget.catalogService.allGames;
-        final List<GameEntry> games =
-            _source == 'site' ? [] : widget.catalogService.filteredGames();
-        final total = _indexed
-            ? (_specific?.count ?? _index.length)
-            : games.length + _web.items.length;
+        final systems = _index.systems
+            .where((s) => _specific != null
+                ? s.slug == _specific!.slug
+                : q.platform == null || q.platform == s.platform)
+            .toList();
+        final visibleWebPaths = _web.items.map((e) => e.page.path).toSet();
+        final games = widget.catalogService.filteredGames().where((g) {
+          if (_specific != null && g.platform != _specific!.platform) {
+            return false;
+          }
+          if (!_indexed) {
+            return !g.tags.any(visibleWebPaths.contains) &&
+                !visibleWebPaths.contains(RomsGames.replacement(g)?.page.path);
+          }
+          // An installed site edition is already represented by its catalog card.
+          return !g.tags.contains('RomsGames') &&
+              RomsGames.replacement(g) == null;
+        }).toList();
+        final remoteCount = _indexed
+            ? systems.fold<int>(0, (n, s) => n + s.count)
+            : _web.items.length;
+        final total = games.length + remoteCount;
+        int countFor(ExonPlatform? platform) {
+          final local = all
+              .where((g) =>
+                  (platform == null || g.platform == platform) &&
+                  (!widget.webCatalog ||
+                      (!g.tags.contains('RomsGames') &&
+                          RomsGames.replacement(g) == null)))
+              .length;
+          if (!widget.webCatalog) return local;
+          return local +
+              _index.systems
+                  .where((s) => platform == null || s.platform == platform)
+                  .fold<int>(0, (n, s) => n + s.count);
+        }
+
         final int activeSources = widget.catalogService.sources.length;
 
         final compact = MediaQuery.sizeOf(context).width < 900;
@@ -122,7 +167,8 @@ class _StoreViewState extends State<StoreView> {
         return Padding(
           padding: EdgeInsets.fromLTRB(inset, compact ? 12 : 24, inset, 20),
           child: CustomScrollView(
-              key: ValueKey((_source, _specific?.slug)),
+              key: ValueKey(
+                  (_specific?.slug, q.platform, q.searchText, q.genre)),
               slivers: [
                 SliverToBoxAdapter(
                     child: Column(
@@ -141,7 +187,7 @@ class _StoreViewState extends State<StoreView> {
                                   _addUrl(v, q.platform);
                                   return;
                                 }
-                                if (_source != 'site' &&
+                                if (!widget.webCatalog &&
                                     v.trim().isNotEmpty &&
                                     widget.catalogService
                                         .filteredGames()
@@ -223,68 +269,11 @@ class _StoreViewState extends State<StoreView> {
                         ],
                       ),
                       const SizedBox(height: 12),
-                      if (widget.webCatalog)
-                        Wrap(
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
-                              for (final source in const {
-                                'all': 'Tüm kaynaklar',
-                                'site': 'RomsGames',
-                                'local': 'Ekli kaynaklar'
-                              }.entries)
-                                _StoreChip(
-                                    label: source.value,
-                                    selected: _source == source.key,
-                                    onTap: () {
-                                      setState(() {
-                                        _source = source.key;
-                                        _specific = null;
-                                      });
-                                      if (_source == 'site') {
-                                        widget.catalogService.updateQuery(
-                                            StoreQuery(
-                                                searchText: _searchCtrl.text));
-                                      }
-                                      _syncWeb();
-                                    }),
-                              if (_source != 'local')
-                                SizedBox(
-                                    width: 225,
-                                    child: DropdownButton<String>(
-                                        isExpanded: true,
-                                        value: _specific?.slug ?? '',
-                                        menuMaxHeight: 360,
-                                        items: [
-                                          DropdownMenuItem(
-                                              value: '',
-                                              child: Text(
-                                                  '${_index.systems.length} platform • Tümü')),
-                                          for (final system in _index.systems)
-                                            DropdownMenuItem(
-                                                value: system.slug,
-                                                child: Text(
-                                                    '${system.name} • ${system.count}',
-                                                    maxLines: 1,
-                                                    overflow:
-                                                        TextOverflow.ellipsis))
-                                        ],
-                                        onChanged: (value) {
-                                          setState(() {
-                                            _specific = _index.systems
-                                                .where((s) => s.slug == value)
-                                                .firstOrNull;
-                                            _source = 'site';
-                                          });
-                                          _searchCtrl.clear();
-                                          widget.catalogService.resetFilters();
-                                          _syncWeb();
-                                        }))
-                            ]),
                       if (games.isNotEmpty) ...[
                         _feature(games.first, compact),
                         const SizedBox(height: 24),
                       ],
-                      if (_source != 'site') ...[
+                      ...[
                         // Platform filtre satiri (mockup .filter-line)
                         SingleChildScrollView(
                           scrollDirection: Axis.horizontal,
@@ -302,25 +291,55 @@ class _StoreViewState extends State<StoreView> {
                                   ),
                                 ),
                               ),
+                              if (widget.webCatalog) ...[
+                                SizedBox(
+                                    width: 225,
+                                    child: DropdownButton<String>(
+                                        isExpanded: true,
+                                        value: _specific?.slug ?? '',
+                                        menuMaxHeight: 360,
+                                        items: [
+                                          DropdownMenuItem(
+                                              value: '',
+                                              child: Text(
+                                                  '${_index.systems.length} platform')),
+                                          for (final system in _index.systems)
+                                            DropdownMenuItem(
+                                                value: system.slug,
+                                                child: Text(
+                                                    '${system.name} • ${system.count}',
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis))
+                                        ],
+                                        onChanged: (value) {
+                                          setState(() {
+                                            _specific = _index.systems
+                                                .where((s) => s.slug == value)
+                                                .firstOrNull;
+                                          });
+                                          widget.catalogService.updateQuery(
+                                              StoreQuery(
+                                                  searchText:
+                                                      _searchCtrl.text));
+                                          _syncWeb();
+                                        })),
+                                const SizedBox(width: 10),
+                              ],
                               _StoreChip(
                                 label: 'Tümü',
-                                count: all.length,
-                                selected: q.platform == null,
-                                onTap: () => widget.catalogService.updateQuery(
-                                    q.copyWith(clearPlatform: true)),
+                                count: countFor(null),
+                                selected:
+                                    q.platform == null && _specific == null,
+                                onTap: () => _platform(null),
                               ),
-                              for (final PlatformSpec p in PlatformCatalog.all)
+                              for (final p in PlatformCatalog.all)
                                 _StoreChip(
-                                  label: p.name,
-                                  count: all
-                                      .where((GameEntry g) =>
-                                          g.platform == p.platform)
-                                      .length,
-                                  selected: q.platform == p.platform,
-                                  onTap: () => widget.catalogService
-                                      .updateQuery(
-                                          q.copyWith(platform: p.platform)),
-                                ),
+                                    label: p.name,
+                                    count: countFor(p.platform),
+                                    selected: _specific == null &&
+                                        q.platform == p.platform,
+                                    onTap: () => _platform(p.platform)),
                             ],
                           ),
                         ),
@@ -412,9 +431,7 @@ class _StoreViewState extends State<StoreView> {
                         const SizedBox(height: 14),
                       ],
                       Text(
-                        _source == 'site'
-                            ? '$total OYUN • ROMSGAMES'
-                            : '$total OYUN • $activeSources ETKİN KAYNAK${_web.items.isNotEmpty ? " • ROMSGAMES" : ""}',
+                        '$total OYUN • $activeSources ETKİN KAYNAK',
                         style: const TextStyle(
                           fontSize: 11,
                           letterSpacing: 1.6,
@@ -443,12 +460,15 @@ class _StoreViewState extends State<StoreView> {
                           'Arama terimini veya filtreleri değiştirin.',
                           style: TextStyle(color: ExonColors.textSecondary),
                         ),
-                        if (q.hasActiveFilters) ...<Widget>[
+                        if (q.hasActiveFilters ||
+                            _specific != null) ...<Widget>[
                           const SizedBox(height: 14),
                           OutlinedButton(
                             onPressed: () {
                               _searchCtrl.clear();
+                              setState(() => _specific = null);
                               widget.catalogService.resetFilters();
+                              _syncWeb();
                             },
                             child: const Text('Filtreleri Sıfırla'),
                           ),
@@ -467,8 +487,16 @@ class _StoreViewState extends State<StoreView> {
                     ),
                     itemCount: total,
                     itemBuilder: (BuildContext context, int i) {
-                      if (_indexed) {
-                        final pos = _index.locate(i, _specific);
+                      // Interleave local and online entries without materializing the entire catalog.
+                      final pairs = games.length < remoteCount
+                          ? games.length
+                          : remoteCount;
+                      final paired = i < 2 * pairs;
+                      final online =
+                          paired ? i.isOdd : remoteCount > games.length;
+                      final offset = paired ? i ~/ 2 : i - pairs;
+                      if (online && _indexed) {
+                        final pos = _index.locate(offset, _specific, systems);
                         return FutureBuilder<List<WebGame>>(
                             key: ValueKey(
                                 (pos.system.slug, pos.page, pos.offset)),
@@ -501,15 +529,8 @@ class _StoreViewState extends State<StoreView> {
                           if (mounted && _web.error == null) _web.next();
                         });
                       }
-                      final split = games.length.clamp(0, 4);
-                      final firstBatch = _web.items.length.clamp(0, 12);
-                      if (i >= split && i < split + firstBatch) {
-                        return _webCard(_web.items[i - split]);
-                      }
-                      if (i >= games.length + firstBatch) {
-                        return _webCard(_web.items[i - games.length]);
-                      }
-                      final GameEntry g = games[i < split ? i : i - firstBatch];
+                      if (online) return _webCard(_web.items[offset]);
+                      final GameEntry g = games[offset];
                       widget.catalogService.artworkFor(g);
                       final DownloadTask? dl =
                           cardTask(widget.downloadManager, g);
@@ -552,7 +573,7 @@ class _StoreViewState extends State<StoreView> {
   }
 
   Widget _webCard(WebGame game) {
-    final task = widget.downloadManager.taskById(DownloadManager.webId(game));
+    final task = webTask(game, widget.downloadManager, widget.catalogService);
     final installed = installedWebGame(game, widget.catalogService);
     final active = task != null &&
         task.status != DownloadStatus.completed &&
@@ -604,7 +625,7 @@ class _StoreViewState extends State<StoreView> {
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis),
                             const SizedBox(height: 4),
-                            Text('${game.system.name} • RomsGames',
+                            Text(game.system.name,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
@@ -689,16 +710,7 @@ class _StoreViewState extends State<StoreView> {
       _addUrl(value, platform);
       return;
     }
-    if (_source == 'site') {
-      if (_indexed) {
-        setState(() {
-          _specific = null;
-        });
-        return;
-      }
-      _web.reload();
-      return;
-    }
+    if (widget.webCatalog && !_indexed) _web.reload();
     widget.catalogService.searchOnline(value, platform: platform);
   }
 
@@ -781,7 +793,7 @@ class _StoreViewState extends State<StoreView> {
                       child: const Text('Kapat')),
                   TextButton(
                       onPressed: () => Navigator.pop(ctx, 'romsgames'),
-                      child: const Text('RomsGames’te ara')),
+                      child: const Text('Mağazada ara')),
                   if (error != null)
                     TextButton(
                         onPressed: () => Navigator.pop(ctx, ''),
@@ -805,7 +817,7 @@ class _StoreViewState extends State<StoreView> {
         dl.status != DownloadStatus.failed) {
       if (dl.status == DownloadStatus.paused ||
           dl.status == DownloadStatus.waitingNetwork) {
-        widget.downloadManager.resume(g.id);
+        widget.downloadManager.resume(dl.id);
       }
       widget.onOpenDownloads();
       return;
@@ -822,18 +834,12 @@ class _StoreViewState extends State<StoreView> {
             await _chooseSource(g, g.hasBrokenSource ? null : dl?.errorMessage);
         if (source == null || !mounted) return;
         if (source == 'romsgames') {
-          if (widget.webCatalog) {
-            setState(() {
-              _source = 'site';
-              _specific = null;
-              _searchCtrl.text = g.title;
-            });
-            widget.catalogService.updateQuery(StoreQuery(searchText: g.title));
-            _syncWeb();
-          } else {
-            await RomsGamesView.open(context, widget.catalogService,
-                widget.downloadManager, g.title, null, widget.onLaunchGame);
-          }
+          setState(() {
+            _specific = null;
+            _searchCtrl.text = g.title;
+          });
+          widget.catalogService.updateQuery(StoreQuery(searchText: g.title));
+          _syncWeb();
           return;
         }
         if (source.isNotEmpty) {
@@ -846,7 +852,10 @@ class _StoreViewState extends State<StoreView> {
         return;
       }
       await widget.downloadManager.enqueueGame(g);
-      if (mounted) widget.onOpenDownloads();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('${g.title} indirme kuyruğuna eklendi.')));
+      }
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

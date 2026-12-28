@@ -203,11 +203,8 @@ void main() {
           await tester.pumpAndSettle();
         }
         if (screen is PlatformsView) {
-          await tester.tap(find.text('RomsGames'));
-          await tester.pumpAndSettle();
-          expect(find.text('105 platform'), findsOneWidget);
-          await tester.pageBack();
-          await tester.pumpAndSettle();
+          expect(find.text('RomsGames'), findsNothing);
+          expect(find.text('Mağaza'), findsOneWidget);
         }
         if (screen is ControllersView && size.width == 1920) {
           controllers.input.updateDevices(const [

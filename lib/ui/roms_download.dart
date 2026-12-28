@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'saved_archives.dart';
 import '../models/game.dart';
 import 'dart:io';
@@ -42,9 +43,17 @@ GameEntry? installedWebGame(WebGame game, StoreCatalogService catalog) =>
                 (!g.tags.contains('RomsGames') && g.title == game.title)))
         .firstOrNull;
 
+DownloadTask? webTask(
+    WebGame game, DownloadManager manager, StoreCatalogService catalog) {
+  final primary = manager.taskById(DownloadManager.webId(game));
+  if (primary != null) return primary;
+  final local = directStoreGame(game, catalog);
+  return local == null ? null : manager.taskById(local.id);
+}
+
 String webAction(
     WebGame game, DownloadManager manager, StoreCatalogService catalog) {
-  final t = manager.taskById(DownloadManager.webId(game));
+  final t = webTask(game, manager, catalog);
   if (t != null &&
       t.status != DownloadStatus.completed &&
       t.status != DownloadStatus.failed) {
@@ -91,13 +100,13 @@ Future<void> downloadWebGame(BuildContext context, WebGame game,
     return;
   }
   final id = DownloadManager.webId(game);
-  final old = manager.taskById(id);
+  final old = webTask(game, manager, catalog);
   if (old != null &&
       old.status != DownloadStatus.failed &&
       old.status != DownloadStatus.completed) {
     if (old.status == DownloadStatus.paused ||
         old.status == DownloadStatus.waitingNetwork) {
-      manager.resume(id);
+      manager.resume(old.id);
     }
     showDownloads?.call();
     return;
@@ -113,9 +122,14 @@ Future<void> downloadWebGame(BuildContext context, WebGame game,
   }
   if (!_opening.add(id)) return;
   try {
-    final url = await (requestDelivery?.call() ??
-        Navigator.push<Uri>(context,
-            MaterialPageRoute(builder: (_) => _SiteDownload(game: game))));
+    final direct = directStoreGame(game, catalog);
+    if (direct != null) {
+      await manager.enqueueGame(direct);
+      info('${game.title} indirme kuyruğuna eklendi.');
+      return;
+    }
+    final url =
+        await (requestDelivery?.call() ?? _inlineDelivery(context, game));
     if (url == null) return;
     await manager.enqueueWeb(game, url, catalog);
     info('${game.title} indirme kuyruğuna eklendi.');
@@ -135,22 +149,95 @@ Future<void> downloadWebGame(BuildContext context, WebGame game,
   }
 }
 
-class _SiteDownload extends StatefulWidget {
-  const _SiteDownload({required this.game});
-  final WebGame game;
-  @override
-  State<_SiteDownload> createState() => _SiteDownloadState();
+GameEntry? directStoreGame(WebGame game, StoreCatalogService catalog) {
+  final platform = game.system.platform;
+  if (platform == null) return null;
+  return catalog.allGames.where((g) {
+    if (g.isInstalled || !g.isDownloadable || g.platform != platform) {
+      return false;
+    }
+    final uri = Uri.tryParse(g.downloadUrl!);
+    if (uri == null ||
+        uri.scheme != 'https' ||
+        uri.userInfo.isNotEmpty ||
+        uri.host.isEmpty ||
+        uri.pathSegments.isEmpty ||
+        !StoreCatalogService.accepts(uri.pathSegments.last, platform)) {
+      return false;
+    }
+    return g.tags.contains(game.page.path) ||
+        (g.title.trim().toLowerCase() == game.title.trim().toLowerCase() &&
+            RomsGames.packaged.where((s) => s.platform == platform).length ==
+                1);
+  }).firstOrNull;
 }
 
-class _SiteDownloadState extends State<_SiteDownload> {
+// Keep a single source verification panel in the current store overlay.
+// Only the delivery handshake is serialized, file transfers stay in DownloadManager.
+Future<void> _lastDelivery = Future.value();
+Future<Uri?> _inlineDelivery(BuildContext context, WebGame game) async {
+  final overlay = Overlay.of(context, rootOverlay: true);
+  final before = _lastDelivery;
+  final next = Completer<void>();
+  _lastDelivery = next.future;
+  try {
+    await before;
+    if (!overlay.mounted) return null;
+    final result = Completer<Uri?>();
+    void finish(Uri? uri) {
+      if (!result.isCompleted) result.complete(uri);
+    }
+
+    final entry =
+        OverlayEntry(builder: (_) => _StoreDelivery(game: game, onEnd: finish));
+    overlay.insert(entry);
+    try {
+      return await result.future;
+    } finally {
+      entry.remove();
+      entry.dispose();
+    }
+  } finally {
+    next.complete();
+  }
+}
+
+class _StoreDelivery extends StatefulWidget {
+  const _StoreDelivery({required this.game, required this.onEnd});
+  final ValueChanged<Uri?> onEnd;
+  final WebGame game;
+  @override
+  State<_StoreDelivery> createState() => _StoreDeliveryState();
+}
+
+class _StoreDeliveryState extends State<_StoreDelivery> {
   static WebViewEnvironment? _windows;
   bool ready = false, started = false, finished = false;
   String? error;
-  String message = 'RomsGames açılıyor…';
+  String message = 'İndirme hazırlanıyor…';
+  bool verification = false, _prepared = false;
+  Timer? deadline;
+  void _watch() {
+    deadline?.cancel();
+    deadline = Timer(const Duration(seconds: 50), () {
+      if (mounted && !finished && !verification) {
+        setState(() =>
+            error = 'Kaynak dosya bağlantısı vermedi. Yeniden deneyebilirsin.');
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    deadline?.cancel();
+    super.dispose();
+  }
+
   int attempt = 0;
   @override
   void initState() {
     super.initState();
+    _watch();
     _prepare();
   }
 
@@ -168,74 +255,149 @@ class _SiteDownloadState extends State<_SiteDownload> {
       }
       if (mounted) setState(() => ready = true);
     } catch (e) {
-      if (mounted) setState(() => error = 'Uygulama içi sayfa açılamadı. $e');
+      if (mounted) setState(() => error = 'İndirme hazırlanamadı. $e');
     }
   }
 
   void _receive(Uri uri) {
-    if (!mounted || finished || !started) return;
+    if (!mounted || finished || !started || error != null) return;
     if (!RomsGames.delivery(uri)) {
       setState(
           () => error = 'Kaynak, desteklenen bir dosya bağlantısı sunmadı.');
       return;
     }
     finished = true;
-    Navigator.of(context).pop(uri);
+    widget.onEnd(uri);
   }
 
   @override
   Widget build(BuildContext context) {
+    final display = verification && error == null;
+    return Positioned.fill(
+        child: SafeArea(
+            child: Align(
+                alignment: display ? Alignment.center : Alignment.bottomRight,
+                child: Padding(
+                    padding: EdgeInsets.all(display ? 4 : 14),
+                    child: Material(
+                        color: ExonColors.surface,
+                        elevation: 14,
+                        clipBehavior: Clip.antiAlias,
+                        borderRadius: BorderRadius.circular(14),
+                        child: SizedBox(
+                            width: display ? 460 : 385,
+                            child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Row(children: [
+                                    const SizedBox(width: 12),
+                                    const Icon(Icons.download_outlined,
+                                        size: 20, color: ExonColors.accentText),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                        child: Text(widget.game.title,
+                                            overflow: TextOverflow.ellipsis,
+                                            maxLines: 1,
+                                            style: const TextStyle(
+                                                color: ExonColors.textPrimary,
+                                                fontWeight: FontWeight.w700))),
+                                    if (error != null)
+                                      IconButton(
+                                          tooltip: 'Yeniden dene',
+                                          icon: const Icon(Icons.refresh),
+                                          onPressed: () {
+                                            setState(() {
+                                              error = null;
+                                              attempt++;
+                                              _prepared = false;
+                                              started = false;
+                                              verification = false;
+                                              message = 'Yeniden deneniyor…';
+                                            });
+                                            _watch();
+                                            if (!ready) _prepare();
+                                          }),
+                                    IconButton(
+                                        tooltip: 'İptal',
+                                        icon: const Icon(Icons.close),
+                                        onPressed: () {
+                                          finished = true;
+                                          widget.onEnd(null);
+                                        })
+                                  ]),
+                                  Padding(
+                                      padding: const EdgeInsets.fromLTRB(
+                                          14, 0, 14, 12),
+                                      child: Text(
+                                          error ??
+                                              (display
+                                                  ? 'İndirme için kaynak doğrulamasını tamamla.'
+                                                  : message),
+                                          maxLines: 3,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                              fontSize: 13,
+                                              color: error == null
+                                                  ? ExonColors.textSecondary
+                                                  : ExonColors.err))),
+                                  if (error == null)
+                                    const LinearProgressIndicator(minHeight: 2),
+                                  if (ready && error == null)
+                                    Flexible(
+                                        child: SizedBox(
+                                            height: display ? 560 : 68,
+                                            child: Stack(
+                                                fit: StackFit.expand,
+                                                children: [
+                                                  _sourceControl(),
+                                                  if (!_prepared)
+                                                    const ColoredBox(
+                                                        color:
+                                                            ExonColors.surface),
+                                                ])))
+                                ])))))));
+  }
+
+  Widget _sourceControl() {
     final page = widget.game.page;
-    return Scaffold(
-        backgroundColor: ExonColors.bg0,
-        appBar: AppBar(title: Text(widget.game.title), actions: [
-          IconButton(
-              tooltip: 'Yeniden dene',
-              icon: const Icon(Icons.refresh),
-              onPressed: () {
-                setState(() {
-                  error = null;
-                  attempt++;
-                  started = false;
-                  message = 'Yeniden deneniyor…';
-                });
-                if (!ready) _prepare();
-              })
-        ]),
-        body: SafeArea(
-            child: Column(children: [
-          Padding(
-              padding: const EdgeInsets.all(12),
-              child: Text(error ?? message,
-                  style: TextStyle(
-                      color: error == null
-                          ? ExonColors.textPrimary
-                          : ExonColors.err))),
-          if (!started && error == null) const LinearProgressIndicator(),
-          if (ready && error == null)
-            Expanded(
-                child: InAppWebView(
-              key: ValueKey(attempt),
-              webViewEnvironment: _windows,
-              onWebViewCreated: (controller) {
-                final generation = attempt;
-                controller.addJavaScriptHandler(
-                    handlerName: 'exonDelivery',
-                    callback: (args) async {
-                      if (!mounted ||
-                          finished ||
-                          !started ||
-                          generation != attempt) {
-                        return false;
-                      }
-                      // Only inspect the main document, never trust a URL supplied by an iframe.
-                      final current = await controller.getUrl();
-                      if (current?.origin != page.origin ||
-                          current?.path != page.path) {
-                        return false;
-                      }
-                      final value =
-                          await controller.evaluateJavascript(source: r'''
+    final generation = attempt;
+    return InAppWebView(
+      key: ValueKey(attempt),
+      webViewEnvironment: _windows,
+      onWebViewCreated: (controller) {
+        controller.addJavaScriptHandler(
+            handlerName: 'exonVerification',
+            callback: (args) {
+              if (!mounted ||
+                  generation != attempt ||
+                  finished ||
+                  error != null) {
+                return;
+              }
+              setState(() => verification = true);
+              deadline?.cancel();
+            });
+        controller.addJavaScriptHandler(
+            handlerName: 'exonFailure',
+            callback: (_) {
+              if (mounted && !finished && generation == attempt) {
+                setState(() => error = 'Kaynak dosyayı sunamadı. Tekrar dene.');
+              }
+            });
+        controller.addJavaScriptHandler(
+            handlerName: 'exonDelivery',
+            callback: (args) async {
+              if (!mounted || finished || !started || generation != attempt) {
+                return false;
+              }
+              // Only inspect the main document, never trust a URL supplied by an iframe.
+              final current = await controller.getUrl();
+              if (current?.origin != page.origin ||
+                  current?.path != page.path) {
+                return false;
+              }
+              final value = await controller.evaluateJavascript(source: r'''
                     (() => {
                       const f=document.getElementById('download-form');
                       if(!f || f.method.toLowerCase()!=='get')return null;
@@ -247,76 +409,102 @@ class _SiteDownloadState extends State<_SiteDownload> {
                       return url.href;
                     })()
                   ''');
-                      final next = value is String ? Uri.tryParse(value) : null;
-                      if (!mounted ||
-                          generation != attempt ||
-                          next == null ||
-                          !RomsGames.delivery(next)) {
-                        return false;
-                      }
-                      _receive(next);
-                      return true;
-                    });
-              },
-              initialUrlRequest: URLRequest(url: WebUri(page.toString())),
-              initialSettings: InAppWebViewSettings(
-                  useShouldOverrideUrlLoading: true,
-                  useOnDownloadStart: true,
-                  javaScriptCanOpenWindowsAutomatically: false,
-                  supportMultipleWindows: false,
-                  allowFileAccess: false,
-                  allowContentAccess: false,
-                  mediaPlaybackRequiresUserGesture: true),
-              onPermissionRequest: (_, __) async =>
-                  PermissionResponse(action: PermissionResponseAction.DENY),
-              shouldOverrideUrlLoading: (_, action) async {
-                if (!action.isForMainFrame) return NavigationActionPolicy.ALLOW;
-                final next = Uri.tryParse(action.request.url?.toString() ?? '');
-                if (next == null || next.scheme != 'https') {
-                  return NavigationActionPolicy.CANCEL;
-                }
-                if (started &&
-                    (RomsGames.delivery(next) ||
-                        next.queryParameters.containsKey('attach'))) {
-                  _receive(next);
-                  return NavigationActionPolicy.CANCEL;
-                }
-                return next.host == page.host && next.path == page.path
-                    ? NavigationActionPolicy.ALLOW
-                    : NavigationActionPolicy.CANCEL;
-              },
-              onDownloadStartRequest: (_, request) =>
-                  _receive(Uri.parse(request.url.toString())),
-              onReceivedError: (_, req, err) {
-                if (mounted &&
-                    !finished &&
-                    req.isForMainFrame == true &&
-                    err.type != WebResourceErrorType.CANCELLED) {
-                  setState(
-                      () => error = 'Sayfa yüklenemedi. ${err.description}');
-                }
-              },
-              onLoadStop: (controller, url) async {
-                if (!mounted ||
-                    finished ||
-                    started ||
-                    url?.host != page.host ||
-                    url?.path != page.path) {
-                  return;
-                }
-                setState(() {
-                  started = true;
-                  message =
-                      'Site doğrulama isterse burada tamamla. İndirme otomatik başlayacak.';
-                });
-                // Trigger only the ordinary, visible Save Game control. The site owns verification and the countdown.
-                try {
-                  final clicked =
-                      await controller.evaluateJavascript(source: r'''
+              final next = value is String ? Uri.tryParse(value) : null;
+              if (!mounted ||
+                  generation != attempt ||
+                  next == null ||
+                  !RomsGames.delivery(next)) {
+                return false;
+              }
+              _receive(next);
+              return true;
+            });
+      },
+      initialUrlRequest: URLRequest(url: WebUri(page.toString())),
+      initialSettings: InAppWebViewSettings(
+          useShouldOverrideUrlLoading: true,
+          useOnDownloadStart: true,
+          javaScriptCanOpenWindowsAutomatically: false,
+          supportMultipleWindows: false,
+          allowFileAccess: false,
+          allowContentAccess: false,
+          mediaPlaybackRequiresUserGesture: true),
+      onPermissionRequest: (_, __) async =>
+          PermissionResponse(action: PermissionResponseAction.DENY),
+      shouldOverrideUrlLoading: (_, action) async {
+        if (generation != attempt || finished || error != null) {
+          return NavigationActionPolicy.CANCEL;
+        }
+        if (!action.isForMainFrame) {
+          return NavigationActionPolicy.ALLOW;
+        }
+        final next = Uri.tryParse(action.request.url?.toString() ?? '');
+        if (next == null || next.scheme != 'https') {
+          return NavigationActionPolicy.CANCEL;
+        }
+        if (started &&
+            (RomsGames.delivery(next) ||
+                next.queryParameters.containsKey('attach'))) {
+          _receive(next);
+          return NavigationActionPolicy.CANCEL;
+        }
+        return next.host == page.host && next.path == page.path
+            ? NavigationActionPolicy.ALLOW
+            : NavigationActionPolicy.CANCEL;
+      },
+      onDownloadStartRequest: (_, request) {
+        if (generation == attempt) {
+          _receive(Uri.parse(request.url.toString()));
+        }
+      },
+      onReceivedError: (_, req, err) {
+        if (mounted &&
+            !finished &&
+            generation == attempt &&
+            req.isForMainFrame == true &&
+            err.type != WebResourceErrorType.CANCELLED) {
+          setState(() => error = 'Sayfa yüklenemedi. ${err.description}');
+        }
+      },
+      onLoadStop: (controller, url) async {
+        if (!mounted ||
+            finished ||
+            started ||
+            generation != attempt ||
+            url?.host != page.host ||
+            url?.path != page.path) {
+          return;
+        }
+        setState(() {
+          started = true;
+          message = 'Dosya bağlantısı bekleniyor…';
+        });
+        // Trigger only the ordinary, visible Save Game control. The site owns verification and the countdown.
+        try {
+          final clicked = await controller.evaluateJavascript(source: r'''
                     (() => {
                       const b=document.querySelector('button[data-media-id]');
                       const form=document.getElementById('download-form');
                       if(!b || b.disabled || !form || !window.jQuery)return false;
+                      // The store only displays the provider's verification controls.
+                      const style=document.createElement('style');
+                      style.textContent='html,body{background:#14171b!important;overflow:hidden!important}body{visibility:hidden!important}body .grecaptcha-badge,body #recaptcha,body iframe[src*="/recaptcha/"]{visibility:visible}';
+                      document.head.appendChild(style);
+                      const showChallenge=()=>{
+                        const frame=document.querySelector('iframe[src*="/recaptcha/"][src*="/bframe"]');
+                        if(!frame || !window.flutter_inappwebview?.callHandler)return;
+                        const rect=frame.getBoundingClientRect();
+                        if(rect.width>40 && rect.height>40 && rect.right>0 && rect.bottom>0 && rect.left<innerWidth && rect.top<innerHeight){
+                          window.flutter_inappwebview.callHandler('exonVerification');
+                          observer.disconnect();
+                        }
+                      };
+                      const observer=new MutationObserver(showChallenge);
+                      observer.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['style','src']});
+                      showChallenge();
+                      window.jQuery(document).on('ajaxError.exon',(_,xhr,request)=>{
+                        if(request.url?.includes('?download'))window.flutter_inappwebview?.callHandler('exonFailure');
+                      });
                       // Wait for the site's normal submit, including its own verification and delay.
                       window.jQuery(form).on('submit.exon',event=>{
                         if(event.isDefaultPrevented() || form.method.toLowerCase()!=='get' ||
@@ -330,18 +518,21 @@ class _SiteDownloadState extends State<_SiteDownload> {
                       return true;
                     })()
                     ''');
-                  if (mounted && !finished && clicked != true) {
-                    setState(() => message =
-                        'Otomatik indirme başlatılamadı. Sayfadaki indirme düğmesini kullanabilirsin.');
-                  }
-                } catch (_) {
-                  if (mounted && !finished) {
-                    setState(() =>
-                        message = 'İndirmeyi bu sayfadan başlatabilirsin.');
-                  }
-                }
-              },
-            ))
-        ])));
+          if (mounted && !finished && generation == attempt) {
+            setState(() {
+              if (clicked != true) {
+                error = 'Kaynak doğrudan indirme bağlantısı sunmadı.';
+              } else {
+                _prepared = true;
+              }
+            });
+          }
+        } catch (_) {
+          if (mounted && !finished && generation == attempt) {
+            setState(() => error = 'İndirme isteği başlatılamadı.');
+          }
+        }
+      },
+    );
   }
 }

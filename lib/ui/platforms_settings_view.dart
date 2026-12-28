@@ -12,7 +12,7 @@ import '../services/store_catalog_service.dart';
 import '../services/update_service.dart';
 import '../theme/exon_theme.dart';
 import 'widgets/exon_art.dart';
-import 'roms_games_view.dart';
+
 import '../services/download_manager.dart';
 
 /// Mockup Platformlar (.plat-grid) ile birebir 4 sutunlu gorsel platform kartlari.
@@ -24,6 +24,7 @@ class PlatformsView extends StatefulWidget {
     required this.onSelectPlatform,
     this.downloads,
     this.onLaunch,
+    this.onOpenStore,
   });
 
   final CoreManager coreManager;
@@ -31,6 +32,7 @@ class PlatformsView extends StatefulWidget {
   final ValueChanged<ExonPlatform> onSelectPlatform;
   final DownloadManager? downloads;
   final ValueChanged<GameEntry>? onLaunch;
+  final ValueChanged<WebSystem?>? onOpenStore;
 
   @override
   State<PlatformsView> createState() => _PlatformsViewState();
@@ -88,15 +90,9 @@ class _PlatformsViewState extends State<PlatformsView> {
                                 color: ExonColors.textPrimary)))),
                 if (widget.downloads != null)
                   OutlinedButton.icon(
-                      onPressed: () => RomsGamesView.open(
-                          context,
-                          widget.catalogService,
-                          widget.downloads!,
-                          '',
-                          null,
-                          widget.onLaunch),
-                      icon: const Icon(Icons.public, size: 18),
-                      label: const Text('RomsGames'))
+                      onPressed: () => widget.onOpenStore?.call(null),
+                      icon: const Icon(Icons.storefront, size: 18),
+                      label: const Text('Mağaza'))
               ]),
               const SizedBox(height: 6),
               Row(children: [
@@ -136,20 +132,14 @@ class _PlatformsViewState extends State<PlatformsView> {
                           borderRadius: BorderRadius.circular(12),
                           clipBehavior: Clip.antiAlias,
                           child: InkWell(
-                              onTap: () => RomsGamesView.open(
-                                  context,
-                                  widget.catalogService,
-                                  widget.downloads!,
-                                  '',
-                                  sys,
-                                  widget.onLaunch),
+                              onTap: () => widget.onOpenStore?.call(sys),
                               child: Padding(
                                   padding: const EdgeInsets.all(16),
                                   child: Column(
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
                                       children: [
-                                        const Text('ROMSGAMES',
+                                        const Text('MAĞAZA',
                                             style: TextStyle(
                                                 letterSpacing: 2,
                                                 fontSize: 11,
