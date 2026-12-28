@@ -123,7 +123,7 @@ class MediaMetadataService {
           'https://api.github.com/repos/libretro-thumbnails/$repo/git/trees/master?recursive=1',
         ),
         headers: const <String, String>{
-          'User-Agent': 'ExonCore/0.2.11 (MediaIndex)',
+          'User-Agent': 'ExonCore/0.2.12 (MediaIndex)',
           'Accept': 'application/vnd.github+json',
         },
       ).timeout(const Duration(seconds: 12));
@@ -149,6 +149,139 @@ class MediaMetadataService {
       }
     } catch (_) {}
     return const <String>[];
+  }
+
+  static const storeArtRepos = <String, String>{
+    'amiga-500': 'Commodore_-_Amiga',
+    'amstrad-cpc': 'Amstrad_-_CPC',
+    'amstrad-gx4000': 'Amstrad_-_GX4000',
+    'atari-2600': 'Atari_-_2600',
+    'atari-5200-supersystem': 'Atari_-_5200',
+    'atari-7800-prosystem': 'Atari_-_7800',
+    'atari-800': 'Atari_-_8-bit_Family',
+    'atari-jaguar': 'Atari_-_Jaguar',
+    'atari-lynx': 'Atari_-_Lynx',
+    'atari-st': 'Atari_-_ST',
+    'capcom-play-system': 'FBNeo_-_Arcade_Games',
+    'capcom-play-system-2': 'FBNeo_-_Arcade_Games',
+    'capcom-play-system-3': 'FBNeo_-_Arcade_Games',
+    'casio-loopy': 'Casio_-_Loopy',
+    'casio-pv1000': 'Casio_-_PV-1000',
+    'colecovision': 'Coleco_-_ColecoVision',
+    'commodore-64': 'Commodore_-_64',
+    'commodore-pet': 'Commodore_-_PET',
+    'commodore-plus4-c16': 'Commodore_-_Plus-4',
+    'commodore-vic20': 'Commodore_-_VIC-20',
+    'dreamcast': 'Sega_-_Dreamcast',
+    'emerson-arcadia-2001': 'Emerson_-_Arcadia_2001',
+    'entex-adventure-vision': 'Entex_-_Adventure_Vision',
+    'epoch-super-cassette-vision': 'Epoch_-_Super_Cassette_Vision',
+    'fairchild-channel-f': 'Fairchild_-_Channel_F',
+    'funtech-super-acan': 'Funtech_-_Super_Acan',
+    'game-gear': 'Sega_-_Game_Gear',
+    'gameboy': 'Nintendo_-_Game_Boy',
+    'gameboy-advance': 'Nintendo_-_Game_Boy_Advance',
+    'gameboy-color': 'Nintendo_-_Game_Boy_Color',
+    'gamecube': 'Nintendo_-_GameCube',
+    'gamepark-gp32': 'GamePark_-_GP32',
+    'gce-vectrex': 'GCE_-_Vectrex',
+    'hartung-game-master': 'Hartung_-_Game_Master',
+    'intellivision': 'Mattel_-_Intellivision',
+    'magnavox-odyssey-2': 'Magnavox_-_Odyssey2',
+    'mame-037b11': 'FBNeo_-_Arcade_Games',
+    'microsoft-xbox': 'Microsoft_-_Xbox',
+    'msx-2': 'Microsoft_-_MSX2',
+    'msx-computer': 'Microsoft_-_MSX',
+    'neo-geo-pocket': 'SNK_-_Neo_Geo_Pocket',
+    'neo-geo-pocket-color': 'SNK_-_Neo_Geo_Pocket_Color',
+    'nintendo': 'Nintendo_-_Nintendo_Entertainment_System',
+    'nintendo-3ds': 'Nintendo_-_Nintendo_3DS',
+    'nintendo-64': 'Nintendo_-_Nintendo_64',
+    'nintendo-ds': 'Nintendo_-_Nintendo_DS',
+    'nintendo-famicom-disk-system': 'Nintendo_-_Family_Computer_Disk_System',
+    'nintendo-pokemon-mini': 'Nintendo_-_Pokemon_Mini',
+    'nintendo-virtual-boy': 'Nintendo_-_Virtual_Boy',
+    'nintendo-wii': 'Nintendo_-_Wii',
+    'philips-videopac': 'Philips_-_Videopac',
+    'playstation': 'Sony_-_PlayStation',
+    'playstation-2': 'Sony_-_PlayStation_2',
+    'playstation-portable': 'Sony_-_PlayStation_Portable',
+    'rca-studio-ii': 'RCA_-_Studio_II',
+    'sega-32x': 'Sega_-_32X',
+    'sega-genesis': 'Sega_-_Mega_Drive_-_Genesis',
+    'sega-master-system': 'Sega_-_Master_System_-_Mark_III',
+    'sega-pico': 'Sega_-_PICO',
+    'sega-saturn': 'Sega_-_Saturn',
+    'sega-sg1000': 'Sega_-_SG-1000',
+    'sharp-x68000': 'Sharp_-_X68000',
+    'sinclair-zx81': 'Sinclair_-_ZX_81',
+    'snk-neo-geo': 'SNK_-_Neo_Geo',
+    'sufami-turbo': 'Nintendo_-_Sufami_Turbo',
+    'super-grafx': 'NEC_-_PC_Engine_SuperGrafx',
+    'super-nintendo': 'Nintendo_-_Super_Nintendo_Entertainment_System',
+    'thomson-mo5': 'Thomson_-_MOTO',
+    'tiger-game-com': 'Tiger_-_Game.com',
+    'turbografx-16': 'NEC_-_PC_Engine_-_TurboGrafx_16',
+    'vtech-creativision': 'VTech_-_CreatiVision',
+    'vtech-v-smile': 'VTech_-_V.Smile',
+    'watara-supervision': 'Watara_-_Supervision',
+    'wonderswan': 'Bandai_-_WonderSwan',
+    'zx-spectrum': 'Sinclair_-_ZX_Spectrum',
+  };
+
+  // Build one lookup per visible platform, sharing on-disk indices with the library.
+  final _storeIndexes = <String, Future<Map<String, String>>>{};
+  final _retryArtAfter = <String, DateTime>{};
+
+  Future<Map<String, String>> _storeIndex(String repo) async {
+    final paths = await _loadRepoIndex(repo);
+    if (paths.isEmpty) {
+      _retryArtAfter[repo] = DateTime.now().add(const Duration(minutes: 5));
+      _storeIndexes.remove(repo);
+      return {};
+    }
+    final result = <String, String>{};
+    for (final path in paths) {
+      if (!path.startsWith('Named_Boxarts/') &&
+          !path.startsWith('Named_Snaps/')) {
+        continue;
+      }
+      if (!path.endsWith('.png')) continue;
+      final name = path.substring(path.indexOf('/') + 1, path.length - 4);
+      final key = _normMatchKey(name);
+      if (key.isEmpty) continue;
+      for (final k in ['=${name.toLowerCase()}', key]) {
+        final prev = result[k];
+        if (prev == null ||
+            (prev.startsWith('Named_Snaps/') &&
+                path.startsWith('Named_Boxarts/'))) {
+          result[k] = path;
+        }
+      }
+    }
+    return result;
+  }
+
+  Future<String?> storeArt(String slug, String title) async {
+    final repo = storeArtRepos[slug];
+    if (repo == null ||
+        (_retryArtAfter[repo]?.isAfter(DateTime.now()) ?? false)) {
+      return null;
+    }
+    final index = _storeIndexes.remove(repo) ?? _storeIndex(repo);
+    _storeIndexes[repo] = index;
+    if (_storeIndexes.length > 5) {
+      final oldest = _storeIndexes.keys.first;
+      _storeIndexes.remove(oldest);
+      _repoTreeIndex.remove(oldest);
+    }
+    final entries = await index;
+    final path = entries['=${title.trim().toLowerCase()}'] ??
+        entries[_normMatchKey(title)];
+    if (path == null) return null;
+    return Uri.https('raw.githubusercontent.com',
+            '/libretro-thumbnails/$repo/master/$path')
+        .toString();
   }
 
   Future<String?> _findIndexedRawUrl(
@@ -477,7 +610,7 @@ class MediaMetadataService {
       final http.Response res = await _http.get(
         Uri.parse(url),
         headers: const <String, String>{
-          'User-Agent': 'ExonCore/0.2.11 (MediaCache)',
+          'User-Agent': 'ExonCore/0.2.12 (MediaCache)',
         },
       ).timeout(const Duration(seconds: 8));
       if (res.statusCode >= 200 &&

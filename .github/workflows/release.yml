@@ -107,8 +107,16 @@ jobs:
           foreach ($c in $coreNames) {
             $zip = "$e2eDir/$c.dll.zip"
             $url = "https://buildbot.libretro.com/nightly/windows/x86_64/latest/$c.dll.zip"
-            Invoke-WebRequest -Uri $url -OutFile $zip -UseBasicParsing
-            Expand-Archive -Path $zip -DestinationPath $e2eDir -Force
+            for ($attempt = 1; $attempt -le 4; $attempt++) {
+              try {
+                Invoke-WebRequest -Uri $url -OutFile $zip -UseBasicParsing -TimeoutSec 120
+                Expand-Archive -Path $zip -DestinationPath $e2eDir -Force
+                break
+              } catch {
+                if ($attempt -eq 4) { throw }
+                Start-Sleep -Seconds (5 * $attempt)
+              }
+            }
             $dll = Join-Path $e2eDir "$c.dll"
             if (-not (Test-Path $dll)) { throw "Cekirdek bulunamadi: $dll" }
             $corePaths += $dll
@@ -174,9 +182,9 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           draft: true
-          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v0.2.11' }}
-          name: ExonCore ${{ github.ref_type == 'tag' && github.ref_name || 'v0.2.11' }}
-          body_path: docs/RELEASE_NOTES_v0.2.11.md
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v0.2.12' }}
+          name: ExonCore ${{ github.ref_type == 'tag' && github.ref_name || 'v0.2.12' }}
+          body_path: docs/RELEASE_NOTES_v0.2.12.md
           files: |
             dist/exoncore-windows-setup.exe
             dist/exoncore-mobile.apk

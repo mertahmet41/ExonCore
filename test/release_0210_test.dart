@@ -1,3 +1,6 @@
+import 'package:exoncore/services/media_metadata_service.dart';
+import 'package:http/testing.dart';
+import 'package:http/http.dart' as http;
 import 'package:exoncore/models/game.dart';
 import 'package:exoncore/models/platform_core.dart';
 import 'dart:io';
@@ -52,5 +55,34 @@ void main() {
           '/capcom-play-system-rom-${e.$3}/');
       expect(RomsGames.replacement(game.copyWith(isInstalled: true)), isNull);
     }
+  });
+
+  test('Missing artwork uses the correct release with a shared platform index',
+      () async {
+    var requests = 0;
+    final media = MediaMetadataService(
+        paths: paths,
+        httpClient: MockClient((request) async {
+          requests++;
+          return http.Response(
+              '{"tree":[{"path":"Named_Boxarts/The Punisher (Japan 930422).png"},{"path":"Named_Boxarts/The Punisher (World 930422).png"},{"path":"Named_Snaps/Captain Commando (World 911014).png"}]}',
+              200);
+        }));
+    expect(RomsGames.packaged.map((s) => s.slug),
+        containsAll(MediaMetadataService.storeArtRepos.keys));
+    final urls = await Future.wait([
+      for (final title in [
+        'The Punisher (World 930422)',
+        'Captain Commando',
+        'The Punisher II'
+      ])
+        media.storeArt('capcom-play-system', title)
+    ]);
+    expect(requests, 1);
+    expect(Uri.decodeFull(urls[0]!),
+        endsWith('Named_Boxarts/The Punisher (World 930422).png'));
+    expect(Uri.decodeFull(urls[1]!),
+        endsWith('Named_Snaps/Captain Commando (World 911014).png'));
+    expect(urls[2], isNull);
   });
 }

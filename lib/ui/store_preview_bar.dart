@@ -559,9 +559,8 @@ class _StoreViewState extends State<StoreView> {
         task.status != DownloadStatus.failed;
     final label =
         webAction(game, widget.downloadManager, widget.catalogService);
-    const fallback = Center(
-        child: Icon(Icons.sports_esports_outlined,
-            size: 48, color: ExonColors.textMuted));
+    final fallback = _IndexedArt(
+        key: ValueKey(game.page), game: game, service: widget.mediaService);
     return Material(
         key: ValueKey(game.page),
         color: ExonColors.surface,
@@ -1199,5 +1198,34 @@ class _StoreVitrinCardState extends State<_StoreVitrinCard> {
             ),
           ),
         ));
+  }
+}
+
+class _IndexedArt extends StatefulWidget {
+  const _IndexedArt({super.key, required this.game, required this.service});
+  final WebGame game;
+  final MediaMetadataService service;
+  @override
+  State<_IndexedArt> createState() => _IndexedArtState();
+}
+
+class _IndexedArtState extends State<_IndexedArt> {
+  late final _art =
+      widget.service.storeArt(widget.game.system.slug, widget.game.title);
+  @override
+  Widget build(BuildContext context) {
+    const fallback = Center(
+        child: Icon(Icons.sports_esports_outlined,
+            size: 48, color: ExonColors.textMuted));
+    return FutureBuilder<String?>(
+        future: _art,
+        builder: (context, state) {
+          final url = state.data;
+          if (url == null) return fallback;
+          return Image.network(url,
+              cacheWidth: 400,
+              fit: BoxFit.contain,
+              errorBuilder: (_, __, ___) => fallback);
+        });
   }
 }
