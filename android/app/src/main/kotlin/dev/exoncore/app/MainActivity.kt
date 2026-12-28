@@ -1,6 +1,10 @@
 package dev.exoncore.app
 
 import android.content.Intent
+import android.content.ClipData
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import android.hardware.input.InputManager
 import android.view.InputDevice
 import android.view.KeyEvent
@@ -108,6 +112,72 @@ class MainActivity : FlutterActivity(), InputManager.InputDeviceListener {
         return true
     }
 
+
+    private val sourcesRequest = 4701
+    private var pendingInstall: Pair<File, MethodChannel.Result>? = null
+
+    private fun installerAllowed() = Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
+        packageManager.canRequestPackageInstalls()
+
+    private fun installUpdate(file: File, result: MethodChannel.Result) {
+        try {
+            val path = file.canonicalFile
+            val directory = File(filesDir, "ExonCore/tmp_dl/updates").canonicalFile
+            require(path.isFile && path.parentFile == directory && path.extension == "apk") {
+                "Güncelleme dosyası bulunamadı."
+            }
+            val info = packageManager.getPackageArchiveInfo(path.absolutePath, 0)
+            require(info?.packageName == packageName) {
+                "Bu APK yüklü ExonCore sürümüne ait değil. Telefon ve TV paketlerini kontrol edin."
+            }
+            if (!installerAllowed()) {
+                if (pendingInstall != null) {
+                    result.error("BUSY", "Kurulum izni bekleniyor.", null)
+                    return
+                }
+                pendingInstall = path to result
+                try {
+                    startActivityForResult(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:$packageName")), sourcesRequest)
+                } catch (_: android.content.ActivityNotFoundException) {
+                    startActivityForResult(Intent(Settings.ACTION_SECURITY_SETTINGS), sourcesRequest)
+                }
+                return
+            }
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", path)
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                clipData = ClipData.newRawUri("ExonCore", uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            try {
+                startActivity(intent)
+            } catch (_: android.content.ActivityNotFoundException) {
+                intent.action = Intent.ACTION_INSTALL_PACKAGE
+                startActivity(intent)
+            }
+            result.success(true)
+        } catch (e: Exception) {
+            pendingInstall = null
+            result.error("INSTALL_ERROR", e.message ?: "APK yükleyicisi açılamadı.", null)
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode != sourcesRequest) {
+            super.onActivityResult(requestCode, resultCode, data)
+            return
+        }
+        val pending = pendingInstall ?: return
+        pendingInstall = null
+        if (installerAllowed()) {
+            installUpdate(pending.first, pending.second)
+        } else {
+            pending.second.error("INSTALL_PERMISSION",
+                "ExonCore için bu kaynaktan uygulama yükleme izni verilmedi. İzin verdikten sonra tekrar deneyin.", null)
+        }
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         pads=MethodChannel(flutterEngine.dartExecutor.binaryMessenger,"exoncore/pads")
@@ -130,23 +200,7 @@ class MainActivity : FlutterActivity(), InputManager.InputDeviceListener {
                         result.error("INVALID_PATH", "APK yolu bos.", null)
                         return@setMethodCallHandler
                     }
-                    try {
-                        val file = File(apkPath)
-                        val uri = FileProvider.getUriForFile(
-                            this,
-                            "${applicationContext.packageName}.fileprovider",
-                            file
-                        )
-                        val intent = Intent(Intent.ACTION_VIEW).apply {
-                            setDataAndType(uri, "application/vnd.android.package-archive")
-                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        }
-                        startActivity(intent)
-                        result.success(true)
-                    } catch (e: Exception) {
-                        result.error("INSTALL_ERROR", e.message, null)
-                    }
+                    installUpdate(File(apkPath), result)
                 } else {
                     result.notImplemented()
                 }

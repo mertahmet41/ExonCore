@@ -182,13 +182,22 @@ class DownloadManager extends ChangeNotifier {
         old.status != DownloadStatus.failed) {
       return old;
     }
-    final attachment = url.queryParameters['attach'] ?? url.pathSegments.last;
+    final attachment = url.queryParameters['attach']?.trim();
+    final supplied = attachment == null || attachment.isEmpty
+        ? (url.pathSegments.lastOrNull ?? '')
+        : attachment;
+    if (supplied.contains('/') ||
+        supplied.contains('\\') ||
+        supplied.contains(RegExp(r'[\x00-\x1f]'))) {
+      throw const FormatException('Geçersiz dosya adı.');
+    }
+    final safeName = supplied.replaceAll(RegExp(r'[:*?"<>|]'), '_');
     // When the site omits the filename it uses file.bin. CPS archives must
     // still pass ZIP inspection before they can be registered.
     final name =
-        system == ExonPlatform.arcade && attachment.toLowerCase() == 'file.bin'
+        system == ExonPlatform.arcade && safeName.toLowerCase() == 'file.bin'
             ? 'file.zip'
-            : attachment;
+            : safeName;
     final platform = system != null && StoreCatalogService.accepts(name, system)
         ? system
         : null;
@@ -465,10 +474,10 @@ class DownloadManager extends ChangeNotifier {
       final request = http.Request('GET', url);
       request.headers[HttpHeaders.acceptEncodingHeader] = 'identity';
       request.headers[HttpHeaders.userAgentHeader] =
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ExonCore/0.2.12';
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ExonCore/0.2.13';
       if (_webJobs.containsKey(task.id) && RomsGames.delivery(url)) {
         request.headers[HttpHeaders.refererHeader] =
-            'https://${RomsGames.host}/';
+            _webJobs[task.id]!.game.page.toString();
       }
       if (offset > 0) {
         request.headers[HttpHeaders.rangeHeader] = 'bytes=$offset-';
@@ -665,12 +674,25 @@ class DownloadManager extends ChangeNotifier {
         }
       }
 
+      // Some site downloads are ZIPs labelled file.bin, even for non-arcade systems.
+      final web = _webJobs[initial.id];
+      if (web != null &&
+          web.game.system.platform != null &&
+          p.basename(initial.targetPath).toLowerCase() == 'file.bin' &&
+          listEquals(await part.openRead(0, 4).expand((b) => b).toList(),
+              [80, 75, 3, 4])) {
+        final system = web.game.system.platform!;
+        initial = initial.copyWith(
+            type: DownloadItemType.rom,
+            platform: system,
+            targetPath:
+                p.join(_paths.romsDirFor(system).path, '${initial.id}.zip'));
+      }
       final File target = File(initial.targetPath);
       await target.parent.create(recursive: true);
       String resolvedPath = target.path;
       ExonPlatform? resolvedPlatform = initial.platform;
 
-      final web = _webJobs[initial.id];
       if (initial.type == DownloadItemType.archive) {
         await _saveArchive(part, target);
         _webJobs.remove(initial.id);
@@ -714,6 +736,8 @@ class DownloadManager extends ChangeNotifier {
         initial.id,
         (DownloadTask t) => t.copyWith(
           status: DownloadStatus.completed,
+          type: initial.type,
+          platform: resolvedPlatform,
           targetPath: resolvedPath,
           totalBytes: totalBytes > 0 ? totalBytes : received,
           receivedBytes: totalBytes > 0 ? totalBytes : received,

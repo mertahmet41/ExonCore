@@ -28,7 +28,7 @@ class UpdateCheckResult {
 }
 
 /// GitHub Releases tabanli uygulama ici guncelleme servisi.
-/// - Windows: exoncore-windows.zip indir -> SHA-256 dogrula -> guncelle ve yeniden baslat
+/// - Windows: exoncore-windows-setup.exe indir -> SHA-256 dogrula -> guncelle ve yeniden baslat
 /// - Android (mobile / tv): ilgili APK indir -> SHA-256 dogrula -> sistem yukleyicisini ac
 class UpdateService {
   UpdateService({
@@ -55,7 +55,13 @@ class UpdateService {
   /// latest > current ise pozitif doner.
   static int compareSemVer(String latest, String current) {
     List<int> parse(String v) {
-      final String clean = v.trim().replaceFirst(RegExp(r'^[vV]'), '').split('+').first.split('-').first;
+      final String clean = v
+          .trim()
+          .replaceFirst(RegExp(r'^[vV]'), '')
+          .split('+')
+          .first
+          .split('-')
+          .first;
       final List<String> parts = clean.split('.');
       return List<int>.generate(
         3,
@@ -111,9 +117,13 @@ class UpdateService {
         }
       }
 
-      final bool newer = tag.isNotEmpty && compareSemVer(tag, currentVersion) > 0;
+      final bool newer =
+          tag.isNotEmpty && compareSemVer(tag, currentVersion) > 0;
       return UpdateCheckResult(
-        hasUpdate: newer && assetUrl != null,
+        hasUpdate: newer && assetUrl != null && checksumsUrl != null,
+        error: newer && (assetUrl == null || checksumsUrl == null)
+            ? 'Bu cihazın güncelleme dosyaları henüz hazır değil.'
+            : null,
         latestTag: tag,
         releaseNotes: notes,
         assetDownloadUrl: assetUrl,
@@ -124,91 +134,103 @@ class UpdateService {
     }
   }
 
-  /// Paketi streamed olarak indirir (canli ilerleme bildirir), SHA256SUMS.txt
-  /// varsa dogrular ve hedef platformun kurulum akisini baslatir.
+  bool _busy = false;
+
   Future<File> downloadAndInstall(
     UpdateCheckResult result, {
     void Function(double progress, String statusText)? onProgress,
   }) async {
-    if (result.assetDownloadUrl == null) {
-      throw StateError('Guncelleme paketi URL adresi bulunamadi.');
-    }
-    final Directory dir =
-        Directory(p.join(_paths.tempDownloadsRoot.path, 'updates'));
-    await dir.create(recursive: true);
-    final File outFile = File(p.join(dir.path, targetConfig.releaseAssetName));
-
-    onProgress?.call(0.0, 'Guncelleme paketi indiriliyor...');
-    final http.Request req =
-        http.Request('GET', Uri.parse(result.assetDownloadUrl!));
-    req.headers[HttpHeaders.userAgentHeader] = 'ExonCore-Updater';
-    final http.StreamedResponse resp =
-        await _http.send(req).timeout(const Duration(seconds: 30));
-    if (resp.statusCode < 200 || resp.statusCode >= 300) {
-      throw HttpException('Paket indirilemedi: HTTP ${resp.statusCode}');
-    }
-
-    final int total = resp.contentLength ?? 0;
-    int received = 0;
-    final IOSink sink = outFile.openWrite();
-    await for (final List<int> chunk in resp.stream) {
-      sink.add(chunk);
-      received += chunk.length;
-      if (total > 0) {
-        final double pct = (received / total).clamp(0.0, 1.0);
-        final String mbDone = (received / (1024 * 1024)).toStringAsFixed(1);
-        final String mbTot = (total / (1024 * 1024)).toStringAsFixed(1);
+    if (_busy) throw StateError('Bir güncelleme zaten çalışıyor.');
+    _busy = true;
+    try {
+      final file = await downloadVerified(result, onProgress: onProgress);
+      if (Platform.isWindows) {
+        onProgress?.call(1, 'Kurulum için ExonCore kapanıyor…');
+        await Process.start(
+            file.path, ['/VERYSILENT', '/NORESTART', '/EXONUPDATE=1'],
+            mode: ProcessStartMode.detached);
+        exit(0);
+      }
+      if (Platform.isAndroid) {
         onProgress?.call(
-          pct,
-          'Indiriliyor: $mbDone / $mbTot MB (%${(pct * 100).round()})',
-        );
+            1, 'Gerekirse ExonCore için yükleme izni verip bu ekrana dönün.');
+        await _androidInstallerChannel
+            .invokeMethod<bool>('installApk', {'apkPath': file.path});
+        onProgress?.call(
+            1, 'Android yükleyicisi açıldı. Güncellemeyi onaylayın.');
       }
-    }
-    await sink.flush();
-    await sink.close();
-
-    if (result.checksumsUrl != null) {
-      onProgress?.call(1.0, 'SHA-256 butunlugu dogrulaniyor...');
-      await _verifyChecksum(outFile, result.checksumsUrl!);
-    }
-
-    onProgress?.call(1.0, 'Kurulum baslatiliyor...');
-    if (Platform.isWindows) {
-      await _triggerWindowsSelfUpdate(outFile);
-    } else if (Platform.isAndroid) {
-      await _androidInstallerChannel.invokeMethod<void>(
-        'installApk',
-        <String, dynamic>{'apkPath': outFile.path},
-      );
-    }
-    return outFile;
-  }
-
-  Future<void> _verifyChecksum(File file, String checksumsUrl) async {
-    final http.Response res = await _http.get(Uri.parse(checksumsUrl));
-    if (res.statusCode < 200 || res.statusCode >= 300) return;
-    final String fileName = p.basename(file.path);
-    String? expected;
-    for (final String line in res.body.split('\n')) {
-      final List<String> parts = line.trim().split(RegExp(r'\s+'));
-      if (parts.length >= 2 && parts[1].endsWith(fileName)) {
-        expected = parts[0].toLowerCase();
-        break;
-      }
-    }
-    if (expected == null) return;
-    final Digest actual = await sha256.bind(file.openRead()).first;
-    if (actual.toString().toLowerCase() != expected) {
-      await file.delete();
-      throw const FormatException('Guncelleme paketi SHA-256 dogrulamasi basarisiz.');
+      return file;
+    } finally {
+      _busy = false;
     }
   }
 
-  Future<void> _triggerWindowsSelfUpdate(File installerFile) async {
-    await Process.start(
-      installerFile.path,
-      <String>['/VERYSILENT', '/NORESTART'],
-      mode: ProcessStartMode.detached,
-    );
+  Future<File> downloadVerified(
+    UpdateCheckResult result, {
+    void Function(double progress, String statusText)? onProgress,
+  }) async {
+    if (result.assetDownloadUrl == null || result.checksumsUrl == null) {
+      throw const FormatException(
+          'Güncelleme paketi veya doğrulama listesi eksik.');
+    }
+    final name = targetConfig.releaseAssetName;
+    final dir = Directory(p.join(_paths.tempDownloadsRoot.path, 'updates'));
+    await dir.create(recursive: true);
+    final file = File(p.join(dir.path, name));
+    final part = File('${file.path}.part');
+    onProgress?.call(0, 'Güncelleme bilgisi doğrulanıyor…');
+    final sums = await _http
+        .get(Uri.parse(result.checksumsUrl!))
+        .timeout(const Duration(seconds: 25));
+    if (sums.statusCode != 200) {
+      throw HttpException(
+          'SHA-256 listesi alınamadı (HTTP ${sums.statusCode}).');
+    }
+    final expected = checksumFor(sums.body, name);
+    Future<bool> valid(File f) async =>
+        await f.exists() &&
+        (await sha256.bind(f.openRead()).first).toString() == expected;
+    if (await valid(file)) return file;
+    try {
+      final req = http.Request('GET', Uri.parse(result.assetDownloadUrl!));
+      req.headers[HttpHeaders.userAgentHeader] = 'ExonCore-Updater';
+      final resp = await _http.send(req).timeout(const Duration(seconds: 30));
+      if (resp.statusCode != 200) {
+        await resp.stream.listen((_) {}).cancel();
+        throw HttpException('Paket indirilemedi (HTTP ${resp.statusCode}).');
+      }
+      final total = resp.contentLength ?? 0;
+      var received = 0;
+      final sink = part.openWrite();
+      await resp.stream.timeout(const Duration(seconds: 45)).map((chunk) {
+        received += chunk.length;
+        final progress = total > 0 ? (received / total).clamp(0.0, 1.0) : 0.0;
+        onProgress?.call(progress,
+            'İndiriliyor: ${(received / 1048576).toStringAsFixed(1)} MB');
+        return chunk;
+      }).pipe(sink);
+      onProgress?.call(1, 'Paket bütünlüğü doğrulanıyor…');
+      if (received == 0 ||
+          (total > 0 && total != received) ||
+          !await valid(part)) {
+        throw const FormatException(
+            'Güncelleme dosyası eksik veya SHA-256 değeri yanlış. Tekrar deneyin.');
+      }
+      return await part.rename(file.path);
+    } finally {
+      if (await part.exists()) await part.delete();
+    }
+  }
+
+  static String checksumFor(String body, String name) {
+    for (final line in body.split('\n')) {
+      final parts = line.trim().split(RegExp(r'\s+'));
+      if (parts.length == 2 &&
+          parts[1].replaceFirst(RegExp(r'^\*'), '') == name &&
+          RegExp(r'^[0-9a-fA-F]{64}$').hasMatch(parts.first)) {
+        return parts.first.toLowerCase();
+      }
+    }
+    throw FormatException('$name için SHA-256 doğrulama bilgisi bulunamadı.');
   }
 }

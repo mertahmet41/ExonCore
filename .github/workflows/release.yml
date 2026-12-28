@@ -157,6 +157,26 @@ jobs:
           } finally {
             if (!$app.HasExited) { $app.Kill() }
           }
+      - name: Verify silent upgrade with Flutter DLL locked
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = Join-Path $env:RUNNER_TEMP 'ExonCoreUpgrade'
+          $exe = Join-Path $dir 'exoncore.exe'
+          $setup = (Resolve-Path 'dist/exoncore-windows-setup.exe').Path
+          function Invoke-ExonTestInstall {
+            $installer = Start-Process -FilePath $setup -ArgumentList @('/VERYSILENT','/NORESTART','/SUPPRESSMSGBOXES',('/DIR="' + $dir + '"')) -PassThru
+            if (!$installer.WaitForExit(120000) -or $installer.ExitCode -ne 0) { throw 'Test installation failed' }
+          }
+          Invoke-ExonTestInstall
+          $legacy = Start-Process -FilePath $exe -PassThru
+          Start-Sleep -Seconds 8
+          if ($legacy.HasExited -or !$legacy.Responding) { throw 'Initial launch failed' }
+          Invoke-ExonTestInstall
+          Start-Sleep -Seconds 8
+          $next = @(Get-Process -Name exoncore -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe })
+          if (!$legacy.HasExited -or $next.Count -ne 1 -or !$next[0].Responding) { throw 'Silent update did not close and restart the application' }
+          $null = $next[0].CloseMainWindow()
       - uses: actions/upload-artifact@v4
         with:
           name: windows-installer
@@ -182,9 +202,9 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           draft: true
-          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v0.2.12' }}
-          name: ExonCore ${{ github.ref_type == 'tag' && github.ref_name || 'v0.2.12' }}
-          body_path: docs/RELEASE_NOTES_v0.2.12.md
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v0.2.13' }}
+          name: ExonCore ${{ github.ref_type == 'tag' && github.ref_name || 'v0.2.13' }}
+          body_path: docs/RELEASE_NOTES_v0.2.13.md
           files: |
             dist/exoncore-windows-setup.exe
             dist/exoncore-mobile.apk

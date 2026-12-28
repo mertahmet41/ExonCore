@@ -445,6 +445,7 @@ class _SettingsViewState extends State<SettingsView> {
     final UpdateCheckResult res = await widget.updateService.checkForUpdates();
     setState(() {
       _updateResult = res;
+      _updateProgressText = null;
       _checkingUpdate = false;
     });
   }
@@ -1512,8 +1513,10 @@ class _SettingsViewState extends State<SettingsView> {
                     icon: const Icon(Icons.download, size: 18),
                     label: Text(
                       _installingUpdate
-                          ? 'İndiriliyor...'
-                          : 'İndir ve Güncelle (${widget.targetConfig.releaseAssetName})',
+                          ? (_updateProgress >= 1
+                              ? 'Kurulum hazırlanıyor…'
+                              : 'İndiriliyor…')
+                          : 'İndir ve Güncelle',
                     ),
                   ),
                 ],

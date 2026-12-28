@@ -66,6 +66,8 @@ class DownloadTask {
   }
 
   DownloadTask copyWith({
+    DownloadItemType? type,
+    ExonPlatform? platform,
     String? targetPath,
     int? totalBytes,
     int? receivedBytes,
@@ -76,9 +78,9 @@ class DownloadTask {
   }) {
     return DownloadTask(
       id: id,
-      type: type,
+      type: type ?? this.type,
       title: title,
-      platform: platform,
+      platform: platform ?? this.platform,
       url: url,
       targetPath: targetPath ?? this.targetPath,
       expectedSha256: expectedSha256,

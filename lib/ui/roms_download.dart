@@ -63,6 +63,7 @@ String webAction(
   return game.system.platform == null ? 'Arşive indir' : 'İndir';
 }
 
+final _opening = <String>{};
 Future<void> downloadWebGame(BuildContext context, WebGame game,
     DownloadManager manager, StoreCatalogService catalog,
     {VoidCallback? showDownloads,
@@ -110,12 +111,12 @@ Future<void> downloadWebGame(BuildContext context, WebGame game,
     }
     return;
   }
-  final delivery = requestDelivery?.call() ??
-      Navigator.push<Uri>(context,
-          MaterialPageRoute(builder: (_) => _SiteDownload(game: game)));
-  final url = await delivery;
-  if (url == null) return;
+  if (!_opening.add(id)) return;
   try {
+    final url = await (requestDelivery?.call() ??
+        Navigator.push<Uri>(context,
+            MaterialPageRoute(builder: (_) => _SiteDownload(game: game))));
+    if (url == null) return;
     await manager.enqueueWeb(game, url, catalog);
     info('${game.title} indirme kuyruğuna eklendi.');
     final path = await manager.waitForCompletion(id);
@@ -129,6 +130,8 @@ Future<void> downloadWebGame(BuildContext context, WebGame game,
     }
   } catch (e) {
     info('İndirme başlatılamadı. $e');
+  } finally {
+    _opening.remove(id);
   }
 }
 
@@ -214,6 +217,47 @@ class _SiteDownloadState extends State<_SiteDownload> {
                 child: InAppWebView(
               key: ValueKey(attempt),
               webViewEnvironment: _windows,
+              onWebViewCreated: (controller) {
+                final generation = attempt;
+                controller.addJavaScriptHandler(
+                    handlerName: 'exonDelivery',
+                    callback: (args) async {
+                      if (!mounted ||
+                          finished ||
+                          !started ||
+                          generation != attempt) {
+                        return false;
+                      }
+                      // Only inspect the main document, never trust a URL supplied by an iframe.
+                      final current = await controller.getUrl();
+                      if (current?.origin != page.origin ||
+                          current?.path != page.path) {
+                        return false;
+                      }
+                      final value =
+                          await controller.evaluateJavascript(source: r'''
+                    (() => {
+                      const f=document.getElementById('download-form');
+                      if(!f || f.method.toLowerCase()!=='get')return null;
+                      const url=new URL(f.action,location.href);
+                      if(url.origin===location.origin && url.pathname===location.pathname)return null;
+                      for(const [k,v] of new FormData(f)){
+                        if((k==='attach'||k==='mediaId') && typeof v==='string')url.searchParams.set(k,v);
+                      }
+                      return url.href;
+                    })()
+                  ''');
+                      final next = value is String ? Uri.tryParse(value) : null;
+                      if (!mounted ||
+                          generation != attempt ||
+                          next == null ||
+                          !RomsGames.delivery(next)) {
+                        return false;
+                      }
+                      _receive(next);
+                      return true;
+                    });
+              },
               initialUrlRequest: URLRequest(url: WebUri(page.toString())),
               initialSettings: InAppWebViewSettings(
                   useShouldOverrideUrlLoading: true,
@@ -267,9 +311,25 @@ class _SiteDownloadState extends State<_SiteDownload> {
                 });
                 // Trigger only the ordinary, visible Save Game control. The site owns verification and the countdown.
                 try {
-                  final clicked = await controller.evaluateJavascript(
-                      source:
-                          "(() => {const b = document.querySelector('button[data-media-id]'); if(!b || b.disabled) return false; b.click(); return true;})()");
+                  final clicked =
+                      await controller.evaluateJavascript(source: r'''
+                    (() => {
+                      const b=document.querySelector('button[data-media-id]');
+                      const form=document.getElementById('download-form');
+                      if(!b || b.disabled || !form || !window.jQuery)return false;
+                      // Wait for the site's normal submit, including its own verification and delay.
+                      window.jQuery(form).on('submit.exon',event=>{
+                        if(event.isDefaultPrevented() || form.method.toLowerCase()!=='get' ||
+                            !window.flutter_inappwebview?.callHandler)return;
+                        event.preventDefault();
+                        const fallback=()=>HTMLFormElement.prototype.submit.call(form);
+                        window.flutter_inappwebview.callHandler('exonDelivery')
+                          .then(ok=>{if(!ok)fallback();},fallback);
+                      });
+                      b.click();
+                      return true;
+                    })()
+                    ''');
                   if (mounted && !finished && clicked != true) {
                     setState(() => message =
                         'Otomatik indirme başlatılamadı. Sayfadaki indirme düğmesini kullanabilirsin.');
