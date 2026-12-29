@@ -1,3 +1,5 @@
+import 'package:exoncore/ui/roms_download.dart';
+import 'package:exoncore/services/store_catalog_service.dart';
 import 'package:exoncore/services/media_metadata_service.dart';
 import 'package:http/testing.dart';
 import 'package:http/http.dart' as http;
@@ -54,6 +56,24 @@ void main() {
       expect(RomsGames.replacement(game)?.page.path,
           '/capcom-play-system-rom-${e.$3}/');
       expect(RomsGames.replacement(game.copyWith(isInstalled: true)), isNull);
+      final web = RomsGames.replacement(game)!;
+      final catalog = StoreCatalogService()..seedBuiltInShowcase([game]);
+      expect(directStoreSources(web, catalog), isEmpty);
+      final direct = GameEntry(
+          id: 'authorized',
+          title: 'Arcade',
+          platform: ExonPlatform.arcade,
+          genre: 'Arcade',
+          year: 1991,
+          sizeBytes: 0,
+          fileName: e.$1,
+          originalDescription: '',
+          downloadUrl: 'https://example.org/library/${e.$1}');
+      catalog.seedBuiltInShowcase([direct]);
+      expect(directStoreSources(web, catalog).single.id, direct.id);
+      final installed = StoreCatalogService()
+        ..seedBuiltInShowcase([direct.copyWith(isInstalled: true)]);
+      expect(installedWebGame(web, installed)?.id, direct.id);
     }
   });
 

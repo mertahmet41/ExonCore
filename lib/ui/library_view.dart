@@ -105,7 +105,8 @@ class _LibraryViewState extends State<LibraryView> {
           }
           if (_filter == _LibFilter.installed && !g.isInstalled) return false;
           if (_filter == _LibFilter.downloading &&
-              cardTask(widget.downloadManager, g) == null) {
+              cardTask(widget.downloadManager, g, widget.catalogService) ==
+                  null) {
             return false;
           }
           if (_filter == _LibFilter.favorites &&
@@ -130,7 +131,8 @@ class _LibraryViewState extends State<LibraryView> {
         final hiddenTasks = {
           for (final g in widget.catalogService.allGames)
             if (!widget.catalogService.isVisible(g))
-              cardTask(widget.downloadManager, g)?.id ?? g.id
+              cardTask(widget.downloadManager, g, widget.catalogService)?.id ??
+                  g.id
         };
         final List<DownloadTask> activeQueue = widget.downloadManager.queue
             .where((DownloadTask t) =>
@@ -490,7 +492,8 @@ class _LibraryViewState extends State<LibraryView> {
     UserProfile? activeProfile,
   ) {
     final PlatformSpec spec = PlatformCatalog.byPlatform(g.platform);
-    final DownloadTask? dl = cardTask(widget.downloadManager, g);
+    final DownloadTask? dl =
+        cardTask(widget.downloadManager, g, widget.catalogService);
     final bool activeDl = dl != null &&
         dl.status != DownloadStatus.completed &&
         dl.status != DownloadStatus.failed;

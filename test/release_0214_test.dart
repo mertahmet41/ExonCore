@@ -117,12 +117,27 @@ void main() {
         originalDescription: '',
         downloadUrl: 'https://example.org/exact.nes',
         tags: [game.page.path]);
-    catalog.seedBuiltInShowcase([exact]);
+    final unavailable = GameEntry(
+        id: 'old-link',
+        title: 'Direct',
+        platform: ExonPlatform.nes,
+        genre: 'Demo',
+        year: 2026,
+        sizeBytes: 4096,
+        fileName: 'exact.nes',
+        originalDescription: '',
+        tags: [game.page.path],
+        downloadUrl: 'https://example.org/download?filename=exact.nes');
+    catalog.seedBuiltInShowcase([unavailable, exact]);
     int requests = 0, web = 0;
     final dm = DownloadManager(
         paths: paths,
         httpClient: MockClient((req) async {
           requests++;
+          if (req.url.toString() == unavailable.downloadUrl) {
+            return http.Response('<!DOCTYPE html>', 200,
+                headers: {'content-type': 'text/html'});
+          }
           expect(req.url.toString(), exact.downloadUrl);
           return http.Response.bytes(
               [78, 69, 83, 26, ...List.filled(4092, 0)], 200);
@@ -145,7 +160,8 @@ void main() {
       await pending;
       expect(web, 0);
       expect(await dm.waitForCompletion('exact'), isNotNull);
-      expect(requests, 1);
+      expect(requests, 2);
+      expect(webTask(game, dm, catalog)?.id, exact.id);
     });
     expect(find.text('İndir'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());

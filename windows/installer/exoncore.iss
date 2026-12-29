@@ -1,5 +1,5 @@
 #define MyAppName "ExonCore"
-#define MyAppVersion "0.2.16"
+#define MyAppVersion "0.2.17"
 #define MyAppPublisher "ExonCore"
 #define MyAppURL "https://github.com/mertahmet41/ExonCore"
 #define MyAppExeName "exoncore.exe"

@@ -534,8 +534,8 @@ class _StoreViewState extends State<StoreView> {
                       if (online) return _webCard(_web.items[offset]);
                       final GameEntry g = games[offset];
                       widget.catalogService.artworkFor(g);
-                      final DownloadTask? dl =
-                          cardTask(widget.downloadManager, g);
+                      final DownloadTask? dl = cardTask(
+                          widget.downloadManager, g, widget.catalogService);
                       return _StoreVitrinCard(
                         game: g,
                         task: dl,
@@ -809,7 +809,7 @@ class _StoreViewState extends State<StoreView> {
   }
 
   Future<void> _activate(GameEntry g) async {
-    final dl = cardTask(widget.downloadManager, g);
+    final dl = cardTask(widget.downloadManager, g, widget.catalogService);
     if (g.isInstalled) {
       widget.onLaunchGame(g);
       return;
@@ -868,7 +868,7 @@ class _StoreViewState extends State<StoreView> {
 
   Widget _feature(GameEntry g, bool compact) {
     widget.catalogService.artworkFor(g);
-    final dl = cardTask(widget.downloadManager, g);
+    final dl = cardTask(widget.downloadManager, g, widget.catalogService);
     final active = dl != null &&
         dl.status != DownloadStatus.completed &&
         dl.status != DownloadStatus.failed;

@@ -15,9 +15,12 @@ import '../theme/exon_theme.dart';
 bool canDownloadCard(GameEntry game) =>
     game.isDownloadable || RomsGames.replacement(game) != null;
 
-DownloadTask? cardTask(DownloadManager manager, GameEntry game) {
+DownloadTask? cardTask(
+    DownloadManager manager, GameEntry game, StoreCatalogService catalog) {
   final web = RomsGames.replacement(game);
-  return manager.taskById(web == null ? game.id : DownloadManager.webId(web));
+  return web == null
+      ? manager.taskById(game.id)
+      : webTask(web, manager, catalog);
 }
 
 Future<void> downloadCard(
@@ -35,21 +38,40 @@ Future<void> downloadCard(
   }
 }
 
-GameEntry? installedWebGame(WebGame game, StoreCatalogService catalog) =>
-    catalog.allGames
-        .where((g) =>
-            g.isInstalled &&
-            g.platform == game.system.platform &&
-            (g.tags.contains(game.page.path) ||
-                (!g.tags.contains('RomsGames') && g.title == game.title)))
-        .firstOrNull;
+bool _sameEdition(WebGame game, GameEntry entry) {
+  if (entry.tags.contains(game.page.path)) return true;
+  final set = DownloadManager.arcadeSetFor(game);
+  return set != null &&
+      DownloadManager.arcadeFileName(entry.fileName).toLowerCase() == set;
+}
+
+GameEntry? installedWebGame(WebGame game, StoreCatalogService catalog) {
+  final hasSet = DownloadManager.arcadeSetFor(game) != null;
+  return catalog.allGames
+      .where((g) =>
+          g.isInstalled &&
+          g.platform == game.system.platform &&
+          (_sameEdition(game, g) ||
+              (!hasSet &&
+                  !g.tags.contains('RomsGames') &&
+                  g.title == game.title)))
+      .firstOrNull;
+}
 
 DownloadTask? webTask(
     WebGame game, DownloadManager manager, StoreCatalogService catalog) {
   final primary = manager.taskById(DownloadManager.webId(game));
-  if (primary != null) return primary;
-  final local = directStoreGame(game, catalog);
-  return local == null ? null : manager.taskById(local.id);
+  if (primary != null && primary.status != DownloadStatus.failed) {
+    return primary;
+  }
+  DownloadTask? previous = primary;
+  for (final local in directStoreSources(game, catalog)) {
+    final task = manager.taskById(local.id);
+    if (task == null) continue;
+    if (task.status != DownloadStatus.failed) return task;
+    previous ??= task;
+  }
+  return previous;
 }
 
 String webAction(
@@ -123,10 +145,25 @@ Future<void> downloadWebGame(BuildContext context, WebGame game,
   }
   if (!_opening.add(id)) return;
   try {
-    final direct = directStoreGame(game, catalog);
-    if (direct != null) {
-      await manager.enqueueGame(direct);
-      info('${game.title} indirme kuyruğuna eklendi.');
+    final sources = directStoreSources(game, catalog);
+    if (sources.isNotEmpty) {
+      final tried = <String>{};
+      String? failure;
+      for (final source in sources) {
+        if (!tried.add(source.downloadUrl!)) continue;
+        final task = await manager.enqueueGame(source);
+        info('${game.title} indirme kuyruğuna eklendi.');
+        final path = await manager.waitForCompletion(task.id);
+        if (path != null) {
+          info('${game.title} kütüphaneye kuruldu.');
+          return;
+        }
+        final result = manager.taskById(task.id);
+        // Never restart a cancelled, paused or offline transfer.
+        if (result?.status != DownloadStatus.failed) return;
+        failure = result?.errorMessage;
+      }
+      info(failure ?? 'İndirme başarısız.');
       return;
     }
     final url =
@@ -150,27 +187,38 @@ Future<void> downloadWebGame(BuildContext context, WebGame game,
   }
 }
 
-GameEntry? directStoreGame(WebGame game, StoreCatalogService catalog) {
+List<GameEntry> directStoreSources(WebGame game, StoreCatalogService catalog) {
   final platform = game.system.platform;
-  if (platform == null) return null;
-  return catalog.allGames.where((g) {
-    if (g.isInstalled || !g.isDownloadable || g.platform != platform) {
-      return false;
+  if (platform == null) return const [];
+  final exact = <GameEntry>[];
+  final names = <GameEntry>[];
+  final uniqueSystem =
+      RomsGames.packaged.where((s) => s.platform == platform).length == 1;
+  final title = game.title.trim().toLowerCase();
+  for (final g in catalog.allGames) {
+    if (g.isInstalled || g.platform != platform) continue;
+    final matches = _sameEdition(game, g);
+    if (!matches && (!uniqueSystem || g.title.trim().toLowerCase() != title)) {
+      continue;
     }
-    final uri = Uri.tryParse(g.downloadUrl!);
+    if (!g.isDownloadable ||
+        !StoreCatalogService.validName(g.id) ||
+        !StoreCatalogService.accepts(g.fileName, platform)) {
+      continue;
+    }
+    final uri = StoreCatalogService.webUrl(Uri(), g.downloadUrl);
     if (uri == null ||
         uri.scheme != 'https' ||
-        uri.userInfo.isNotEmpty ||
-        uri.host.isEmpty ||
-        uri.pathSegments.isEmpty ||
-        !StoreCatalogService.accepts(uri.pathSegments.last, platform)) {
-      return false;
+        !StoreCatalogService.accepts(
+            StoreCatalogService.fileForUrl(uri), platform)) {
+      continue;
     }
-    return g.tags.contains(game.page.path) ||
-        (g.title.trim().toLowerCase() == game.title.trim().toLowerCase() &&
-            RomsGames.packaged.where((s) => s.platform == platform).length ==
-                1);
-  }).firstOrNull;
+    (matches ? exact : names).add(g);
+  }
+  // Never substitute a different edition when the exact one is available.
+  if (exact.isNotEmpty) return exact;
+  // Different revisions can share a display title. Only retry the same file.
+  return names.where((g) => g.fileName == names.first.fileName).toList();
 }
 
 // Keep a single source verification panel in the current store overlay.

@@ -115,7 +115,8 @@ class _GamesHomeViewState extends State<GamesHomeView> {
             );
         widget.catalogService.artworkFor(heroGame);
         final PlatformSpec spec = PlatformCatalog.byPlatform(heroGame.platform);
-        final DownloadTask? dl = cardTask(widget.downloadManager, heroGame);
+        final DownloadTask? dl =
+            cardTask(widget.downloadManager, heroGame, widget.catalogService);
 
         final int accountSec =
             widget.profileService.playSecondsForActiveProfile(heroGame.id);
@@ -346,8 +347,10 @@ class _GamesHomeViewState extends State<GamesHomeView> {
                                 final GameEntry g = row.games[i];
                                 widget.catalogService.artworkFor(g);
                                 final bool sel = g.id == heroGame.id;
-                                final DownloadTask? q =
-                                    cardTask(widget.downloadManager, g);
+                                final DownloadTask? q = cardTask(
+                                    widget.downloadManager,
+                                    g,
+                                    widget.catalogService);
                                 return _GamePosterCard(
                                   game: g,
                                   selected: sel,

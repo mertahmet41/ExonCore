@@ -166,6 +166,15 @@ class DownloadManager extends ChangeNotifier {
     await part.rename(target.path);
   }
 
+  // FBNeo identifies a specific edition by its short ZIP name.
+  static String? arcadeSetFor(WebGame game) => const {
+        '/capcom-play-system-rom-captain-commando-world-911014/':
+            'captcomm.zip',
+        '/capcom-play-system-rom-captain-commando-us-910928/': 'captcommu.zip',
+        '/capcom-play-system-rom-the-punisher-world-930422/': 'punisher.zip',
+        '/mame-037b11-rom-the-punisher/': 'punisher.zip',
+      }[game.page.path];
+
   Future<DownloadTask> enqueueWeb(
       WebGame game, Uri url, StoreCatalogService catalog) async {
     final system = game.system.platform;
@@ -210,18 +219,9 @@ class DownloadManager extends ChangeNotifier {
     }
     _queue.removeWhere((t) => t.id == id);
     _webJobs[id] = (game: game, catalog: catalog);
-    // FBNeo resolves arcade drivers by short ZIP name. Match exact editions.
     final romset =
         platform == ExonPlatform.arcade && name.toLowerCase().endsWith('.zip')
-            ? const {
-                '/capcom-play-system-rom-captain-commando-world-911014/':
-                    'captcomm.zip',
-                '/capcom-play-system-rom-captain-commando-us-910928/':
-                    'captcommu.zip',
-                '/capcom-play-system-rom-the-punisher-world-930422/':
-                    'punisher.zip',
-                '/mame-037b11-rom-the-punisher/': 'punisher.zip',
-              }[game.page.path]
+            ? arcadeSetFor(game)
             : null;
     final task = DownloadTask(
         id: id,
@@ -238,6 +238,18 @@ class DownloadManager extends ChangeNotifier {
     _pump();
     return task;
   }
+
+  static String arcadeFileName(String name) =>
+      const {
+        'the punisher (world 930422).zip': 'punisher.zip',
+        'captain commando (world 911014).zip': 'captcomm.zip',
+        'cadillacs and dinosaurs (world 930201).zip': 'dino.zip',
+        'knights of the round (world 911127).zip': 'knights.zip',
+        'warriors of fate (world 921002).zip': 'wof.zip',
+        'the king of dragons (us 910910).zip': 'kodu.zip',
+        'dynasty wars (us set 1).zip': 'dynwar.zip',
+      }[name.toLowerCase()] ??
+      name;
 
   Future<DownloadTask> enqueueGame(GameEntry game) async {
     if (!game.isDownloadable) {
@@ -266,17 +278,9 @@ class DownloadManager extends ChangeNotifier {
     final String safeName =
         game.fileName.isNotEmpty ? p.basename(game.fileName) : '${game.id}.rom';
     final arcadeName = game.platform == ExonPlatform.arcade
-        ? const {
-            'the punisher (world 930422).zip': 'punisher.zip',
-            'captain commando (world 911014).zip': 'captcomm.zip',
-            'cadillacs and dinosaurs (world 930201).zip': 'dino.zip',
-            'knights of the round (world 911127).zip': 'knights.zip',
-            'warriors of fate (world 921002).zip': 'wof.zip',
-            'the king of dragons (us 910910).zip': 'kodu.zip',
-            'dynasty wars (us set 1).zip': 'dynwar.zip',
-          }[safeName.toLowerCase()]
-        : null;
-    final String target = p.join(romDir.path, arcadeName ?? safeName);
+        ? arcadeFileName(safeName)
+        : safeName;
+    final String target = p.join(romDir.path, arcadeName);
 
     final DownloadTask task = DownloadTask(
       id: game.id,
@@ -474,7 +478,7 @@ class DownloadManager extends ChangeNotifier {
       final request = http.Request('GET', url);
       request.headers[HttpHeaders.acceptEncodingHeader] = 'identity';
       request.headers[HttpHeaders.userAgentHeader] =
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ExonCore/0.2.16';
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ExonCore/0.2.17';
       if (_webJobs.containsKey(task.id) && RomsGames.delivery(url)) {
         request.headers[HttpHeaders.refererHeader] =
             _webJobs[task.id]!.game.page.toString();
