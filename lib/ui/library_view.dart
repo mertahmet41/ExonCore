@@ -1,3 +1,4 @@
+import '../services/game_visibility.dart';
 import 'roms_download.dart';
 import 'dart:io';
 import 'package:path/path.dart' as p;
@@ -96,7 +97,7 @@ class _LibraryViewState extends State<LibraryView> {
       builder: (BuildContext context, Widget? _) {
         final String needle = _searchCtrl.text.trim().toLowerCase();
         final UserProfile? active = widget.profileService.activeProfile;
-        final List<GameEntry> all = widget.catalogService.allGames;
+        final List<GameEntry> all = widget.catalogService.visibleGames;
 
         final List<GameEntry> items = all.where((GameEntry g) {
           if (_platformFilter != null && g.platform != _platformFilter) {
@@ -126,8 +127,16 @@ class _LibraryViewState extends State<LibraryView> {
               );
 
         if (selected != null) widget.catalogService.artworkFor(selected);
+        final hiddenTasks = {
+          for (final g in widget.catalogService.allGames)
+            if (!widget.catalogService.isVisible(g))
+              cardTask(widget.downloadManager, g)?.id ?? g.id
+        };
         final List<DownloadTask> activeQueue = widget.downloadManager.queue
-            .where((DownloadTask t) => t.status != DownloadStatus.completed)
+            .where((DownloadTask t) =>
+                t.status != DownloadStatus.completed &&
+                !hiddenTasks.contains(t.id) &&
+                !GameVisibility.explicit(t.title))
             .toList();
 
         final compact = MediaQuery.sizeOf(context).width < 800;
@@ -633,6 +642,21 @@ class _LibraryViewState extends State<LibraryView> {
                   icon: Icon(isFav ? Icons.star : Icons.star_border, size: 18),
                   label: Text(isFav ? 'Favoride' : 'Favori'),
                 ),
+                OutlinedButton.icon(
+                    icon: const Icon(Icons.visibility_off_outlined, size: 18),
+                    label: const Text('Kütüphanede gizle'),
+                    onPressed: () {
+                      final catalog = widget.catalogService;
+                      setState(() => _selectedId = null);
+                      catalog.setHidden(g.id, true);
+                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                          content:
+                              const Text('Oyun gizlendi. Dosyaların korundu.'),
+                          action: SnackBarAction(
+                              label: 'Geri al',
+                              onPressed: () =>
+                                  catalog.setHidden(g.id, false))));
+                    }),
                 if (g.isInstalled && !activeDl)
                   OutlinedButton.icon(
                       icon: const Icon(Icons.delete_outline, size: 18),

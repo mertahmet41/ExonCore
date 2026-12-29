@@ -1,3 +1,4 @@
+import 'game_visibility.dart';
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'roms_games.dart';
@@ -94,6 +95,10 @@ class RomsFeed extends ChangeNotifier {
         _pages.removeAt(0);
         var added = 0;
         for (final game in result.games) {
+          if (GameVisibility.restrictedTitle(
+              game.title, game.system.platform)) {
+            continue;
+          }
           if (cursor.system != null &&
               game.system.slug != cursor.system!.slug) {
             continue;

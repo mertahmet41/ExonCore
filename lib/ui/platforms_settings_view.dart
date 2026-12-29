@@ -56,7 +56,7 @@ class _PlatformsViewState extends State<PlatformsView> {
     return AnimatedBuilder(
       animation: widget.catalogService,
       builder: (BuildContext context, Widget? _) {
-        final List<GameEntry> all = widget.catalogService.allGames;
+        final List<GameEntry> all = widget.catalogService.visibleGames;
         final platforms = [
           ...PlatformCatalog.all.where((s) => s.platform != ExonPlatform.c64),
           PlatformCatalog.byPlatform(ExonPlatform.c64),

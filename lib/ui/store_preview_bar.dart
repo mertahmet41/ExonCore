@@ -54,7 +54,9 @@ class StoreView extends StatefulWidget {
 
 class _StoreViewState extends State<StoreView> {
   late final _web = RomsFeed(read: widget.webReader);
-  late final _index = RomsIndex(widget.webReader);
+  late final _index = RomsIndex(widget.webReader, onCountChanged: () {
+    if (mounted) setState(() {});
+  });
   bool get _indexed {
     final q = widget.catalogService.query;
     return widget.webCatalog &&
@@ -122,7 +124,7 @@ class _StoreViewState extends State<StoreView> {
       ]),
       builder: (BuildContext context, Widget? _) {
         final StoreQuery q = widget.catalogService.query;
-        final List<GameEntry> all = widget.catalogService.allGames;
+        final List<GameEntry> all = widget.catalogService.visibleGames;
         final systems = _index.systems
             .where((s) => _specific != null
                 ? s.slug == _specific!.slug
@@ -142,7 +144,7 @@ class _StoreViewState extends State<StoreView> {
               RomsGames.replacement(g) == null;
         }).toList();
         final remoteCount = _indexed
-            ? systems.fold<int>(0, (n, s) => n + s.count)
+            ? systems.fold<int>(0, (n, s) => n + _index.count(s))
             : _web.items.length;
         final total = games.length + remoteCount;
         int countFor(ExonPlatform? platform) {
@@ -157,7 +159,7 @@ class _StoreViewState extends State<StoreView> {
           return local +
               _index.systems
                   .where((s) => platform == null || s.platform == platform)
-                  .fold<int>(0, (n, s) => n + s.count);
+                  .fold<int>(0, (n, s) => n + _index.count(s));
         }
 
         final int activeSources = widget.catalogService.sources.length;
@@ -307,7 +309,7 @@ class _StoreViewState extends State<StoreView> {
                                             DropdownMenuItem(
                                                 value: system.slug,
                                                 child: Text(
-                                                    '${system.name} • ${system.count}',
+                                                    '${system.name} • ${_index.count(system)}',
                                                     maxLines: 1,
                                                     overflow:
                                                         TextOverflow.ellipsis))

@@ -90,7 +90,7 @@ class _GamesHomeViewState extends State<GamesHomeView> {
         widget.downloadManager,
       ]),
       builder: (BuildContext context, Widget? _) {
-        final all = widget.catalogService.allGames
+        final all = widget.catalogService.visibleGames
             .where((g) =>
                 g.isInstalled || !g.hasBrokenSource || canDownloadCard(g))
             .toList();

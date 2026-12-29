@@ -1,3 +1,4 @@
+import 'game_visibility.dart';
 import 'dart:convert';
 import 'dart:io';
 
@@ -171,6 +172,7 @@ class StoreCatalogService extends ChangeNotifier {
 
   void Function(GameEntry)? onArtworkNeeded;
   void artworkFor(GameEntry game) {
+    if (!isVisible(game)) return;
     if (game.media.localHeroPath == null ||
         game.media.localCoverPath == null ||
         !File(game.media.localCoverPath!).existsSync() ||
@@ -189,9 +191,25 @@ class StoreCatalogService extends ChangeNotifier {
 
   static const Map<String, String> _headers = <String, String>{
     'User-Agent':
-        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ExonCore/0.2.14 (ConsoleShell)',
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ExonCore/0.2.15 (ConsoleShell)',
     'Accept': '*/*',
   };
+
+  final _hidden = <String>{};
+  bool isVisible(GameEntry game) =>
+      !_hidden.contains(game.id) && !GameVisibility.restricted(game);
+  List<GameEntry> get visibleGames =>
+      _games.where(isVisible).toList(growable: false);
+
+  Future<void> setHidden(String id, bool hide) async {
+    if (hide) {
+      _hidden.add(id);
+    } else {
+      _hidden.remove(id);
+    }
+    notifyListeners();
+    await _persist();
+  }
 
   List<GameEntry> get allGames => List<GameEntry>.unmodifiable(_games);
   List<CatalogSource> get sources => List<CatalogSource>.unmodifiable(_sources);
@@ -428,6 +446,7 @@ class StoreCatalogService extends ChangeNotifier {
       name.toLowerCase() == 'dino.zip';
 
   Future<void> loadPersisted() async {
+    _hidden.clear();
     _sources.clear();
     _games.clear();
 
@@ -449,6 +468,9 @@ class StoreCatalogService extends ChangeNotifier {
             jsonDecode(await cf.readAsString()) as List<dynamic>;
         for (final dynamic item in list) {
           final Map<String, dynamic> m = item as Map<String, dynamic>;
+          if (m['hidden'] == true && m['id'] is String) {
+            _hidden.add(m['id'] as String);
+          }
           final origin = Uri.tryParse(m['downloadUrl'] as String? ?? '');
           if (origin?.host == 'archive.org' &&
               _isDosItem(origin!.path) &&
@@ -669,6 +691,7 @@ class StoreCatalogService extends ChangeNotifier {
       final List<Map<String, dynamic>> encoded = _games.map((GameEntry g) {
         return <String, dynamic>{
           'id': g.id,
+          if (_hidden.contains(g.id)) 'hidden': true,
           'title': g.title,
           'platform': g.platform.name,
           'genre': g.genre,
@@ -862,6 +885,7 @@ class StoreCatalogService extends ChangeNotifier {
     final String needle = q.searchText.trim().toLowerCase();
 
     final List<GameEntry> out = _games.where((GameEntry g) {
+      if (!isVisible(g)) return false;
       if (q.platform != null && g.platform != q.platform) return false;
       if (q.genre != null &&
           q.genre!.isNotEmpty &&
