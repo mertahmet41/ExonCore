@@ -44,14 +44,15 @@ class PhysicalInput {
         }
       });
       refresh();
-    } else if (Platform.isWindows) {
+    } else if (Platform.isWindows || Platform.isLinux) {
       try {
-        _sdl = SdlPads(
-            '${File(Platform.resolvedExecutable).parent.path}/SDL3.dll');
+        _sdl = SdlPads(Platform.isLinux
+            ? '${File(Platform.resolvedExecutable).parent.path}/lib/libSDL3.so.0'
+            : '${File(Platform.resolvedExecutable).parent.path}/SDL3.dll');
       } catch (error) {
         debugPrint('SDL: $error');
       }
-      if (_sdl == null) {
+      if (Platform.isWindows && _sdl == null) {
         for (final dll in ['xinput1_4.dll', 'xinput9_1_0.dll']) {
           try {
             _read = DynamicLibrary.open(

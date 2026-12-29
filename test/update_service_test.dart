@@ -4,6 +4,13 @@ import 'package:exoncore/theme/exon_theme.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('Linux desktop uses Linux packages and physical controls', () {
+    final config = BuildTargetConfig.resolve(override: ExonBuildTarget.linux);
+    expect(config.scaleMode, UiScaleMode.desktop);
+    expect(config.enableTouchVirtualControls, isFalse);
+    expect(config.releaseAssetName,
+        anyOf('exoncore-linux-amd64.deb', 'exoncore-linux-x64.tar.gz'));
+  });
   test('semantik surum karsilastirmasi dogru calisir', () {
     expect(UpdateService.compareSemVer('v0.2.0', '0.1.0'), greaterThan(0));
     expect(UpdateService.compareSemVer('v1.0.0', '0.9.9'), greaterThan(0));
@@ -11,7 +18,8 @@ void main() {
     expect(UpdateService.compareSemVer('v0.1.0', '0.1.1'), lessThan(0));
   });
 
-  test('her build flavor dogru release paketi ve arayuz kuralina sabitlenir', () {
+  test('her build flavor dogru release paketi ve arayuz kuralina sabitlenir',
+      () {
     final BuildTargetConfig mobile =
         BuildTargetConfig.resolve(override: ExonBuildTarget.mobile);
     final BuildTargetConfig tv =

@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart' show MethodChannel;
 import 'dart:async';
 import 'saved_archives.dart';
 import '../models/game.dart';
@@ -183,6 +184,15 @@ Future<Uri?> _inlineDelivery(BuildContext context, WebGame game) async {
   try {
     await before;
     if (!overlay.mounted) return null;
+    if (Platform.isLinux) {
+      final value = await const MethodChannel('exoncore/store')
+          .invokeMethod<String>('request', game.page.toString());
+      if (value == null) return null;
+      final uri = Uri.parse(value);
+      if (!RomsGames.delivery(uri))
+        throw const FormatException('Geçersiz oyun adresi.');
+      return uri;
+    }
     final result = Completer<Uri?>();
     void finish(Uri? uri) {
       if (!result.isCompleted) result.complete(uri);

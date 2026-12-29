@@ -1141,6 +1141,7 @@ class _SettingsViewState extends State<SettingsView> {
                     : st.uiProfile,
                 {
                   'windows': 'Windows PC',
+                  'linux': 'Linux PC',
                   'tv': 'Android TV / Box',
                   'mobile': 'Telefon / Tablet'
                 },

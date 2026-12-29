@@ -38,6 +38,7 @@ void main() {
     (ExonBuildTarget.mobile, 800, 330),
     (ExonBuildTarget.tv, 960, 540),
     (ExonBuildTarget.tv, 1280, 720),
+    (ExonBuildTarget.linux, 1366, 768),
     (ExonBuildTarget.windows, 1920, 976)
   ]) {
     testWidgets('Shell $pair', (tester) async {

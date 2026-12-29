@@ -151,6 +151,23 @@ class UpdateService {
             mode: ProcessStartMode.detached);
         exit(0);
       }
+      if (Platform.isLinux) {
+        final package = file.path.endsWith('.deb');
+        final target = package ? file.path : file.parent.path;
+        try {
+          final result = await Process.run('xdg-open', [target])
+              .timeout(const Duration(seconds: 15));
+          if (result.exitCode != 0) throw const FileSystemException();
+          onProgress?.call(
+              1,
+              package
+                  ? 'Paket yöneticisinde güncellemeyi onaylayın.'
+                  : 'Yeni arşivi ayrı bir klasöre çıkartın: ${file.path}');
+        } catch (_) {
+          onProgress?.call(
+              1, 'Doğrulanan paketi dosya yöneticisinden açın: ${file.path}');
+        }
+      }
       if (Platform.isAndroid) {
         onProgress?.call(
             1, 'Gerekirse ExonCore için yükleme izni verip bu ekrana dönün.');

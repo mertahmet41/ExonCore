@@ -38,6 +38,9 @@
   }
 #endif
 
+#ifdef EXON_LINUX
+#include <SDL3/SDL.h>
+#endif
 #include "hw_video.h"
 
 namespace {
@@ -156,7 +159,7 @@ int16_t g_wave_data[kWaveBufCount][kWaveBufFrames * 2] = {};
 int g_wave_cursor = 0;
 std::vector<int16_t> g_wave_accum;
 
-void audio_close_win() {
+void audio_close_device() {
   if (g_wave_out) {
     waveOutReset(g_wave_out);
     for (int i = 0; i < kWaveBufCount; ++i) {
@@ -171,8 +174,8 @@ void audio_close_win() {
   g_wave_cursor = 0;
 }
 
-void audio_open_win(double sample_rate) {
-  audio_close_win();
+void audio_open_device(double sample_rate) {
+  audio_close_device();
   WAVEFORMATEX wf{};
   wf.wFormatTag = WAVE_FORMAT_PCM;
   wf.nChannels = 2;
@@ -192,7 +195,7 @@ void audio_open_win(double sample_rate) {
   }
 }
 
-void audio_push_win(const int16_t* samples, size_t stereo_samples) {
+void audio_push_device(const int16_t* samples, size_t stereo_samples) {
   if (!g_wave_out || !samples || stereo_samples == 0) return;
   g_wave_accum.insert(g_wave_accum.end(), samples, samples + stereo_samples);
   const size_t chunk = kWaveBufFrames * 2;
@@ -210,6 +213,26 @@ void audio_push_win(const int16_t* samples, size_t stereo_samples) {
     g_wave_cursor = (g_wave_cursor + 1) % kWaveBufCount;
   }
 }
+#elif defined(EXON_LINUX)
+SDL_AudioStream* stream = nullptr;
+void audio_close_device() {
+  if (!stream) return;
+  SDL_DestroyAudioStream(stream);
+  stream = nullptr;
+  SDL_QuitSubSystem(SDL_INIT_AUDIO);
+}
+void audio_open_device(double rate) {
+  audio_close_device();
+  if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) return;
+  SDL_AudioSpec spec{SDL_AUDIO_S16, 2, int(rate > 0 ? rate : 48000)};
+  stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
+  if (stream) SDL_ResumeAudioStreamDevice(stream);
+  else SDL_QuitSubSystem(SDL_INIT_AUDIO);
+}
+void audio_push_device(const int16_t* samples, size_t count) {
+  if (stream && SDL_GetAudioStreamQueued(stream) < 19200)
+    SDL_PutAudioStreamData(stream, samples, int(count * sizeof(int16_t)));
+}
 #endif
 
 void cb_log_printf(int /*level*/, const char* /*fmt*/, ...) {}
@@ -220,7 +243,7 @@ bool cb_environment(unsigned cmd, void* data) {
       return hwvideo::request(static_cast<hwvideo::Callbacks*>(data));
     case 56: // RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER
       if(!data) return false;
-#if defined(_WIN32)
+#if defined(_WIN32) || defined(EXON_LINUX)
       *static_cast<unsigned*>(data)=3; // OpenGL core
 #else
       *static_cast<unsigned*>(data)=4; // GLES 3
@@ -371,8 +394,8 @@ void cb_video_refresh(const void* data, unsigned width, unsigned height, size_t 
 
 void cb_audio_sample(int16_t left, int16_t right) {
   int16_t pair[2] = {left, right};
-#if defined(_WIN32)
-  audio_push_win(pair, 2);
+#if defined(_WIN32) || defined(EXON_LINUX)
+  audio_push_device(pair, 2);
 #endif
   if (g_audio_ring.size() < 48000 * 2) {
     g_audio_ring.push_back(left);
@@ -383,8 +406,8 @@ void cb_audio_sample(int16_t left, int16_t right) {
 size_t cb_audio_batch(const int16_t* data, size_t frames) {
   if (!data || frames == 0) return 0;
   const size_t samples = frames * 2;
-#if defined(_WIN32)
-  audio_push_win(data, samples);
+#if defined(_WIN32) || defined(EXON_LINUX)
+  audio_push_device(data, samples);
 #endif
   if (g_audio_ring.size() + samples < 48000 * 4) {
     g_audio_ring.insert(g_audio_ring.end(), data, data + samples);
@@ -443,8 +466,8 @@ EXON_API int32_t exon_load_core(const char* core_library_path) {
     g_lib = nullptr;
     g_game_loaded = false;
   }
-#if defined(_WIN32)
-  audio_close_win();
+#if defined(_WIN32) || defined(EXON_LINUX)
+  audio_close_device();
 #endif
 
   g_core_options.clear();
@@ -573,8 +596,8 @@ EXON_API int32_t exon_load_game(const char* rom_path) {
   g_audio_ring.clear();
   std::memset(g_buttons, 0, sizeof(g_buttons));
 
-#if defined(_WIN32)
-  audio_open_win(g_frame_info.sample_rate);
+#if defined(_WIN32) || defined(EXON_LINUX)
+  audio_open_device(g_frame_info.sample_rate);
 #endif
 
   g_game_loaded = true;
@@ -598,8 +621,8 @@ EXON_API void exon_unload_game(void) {
     g_api.unload_game();
     g_game_loaded = false;
   }
-#if defined(_WIN32)
-  audio_close_win();
+#if defined(_WIN32) || defined(EXON_LINUX)
+  audio_close_device();
 #endif
 }
 
@@ -615,8 +638,8 @@ EXON_API void exon_unload_core(void) {
     g_lib = nullptr;
     g_game_loaded = false;
   }
-#if defined(_WIN32)
-  audio_close_win();
+#if defined(_WIN32) || defined(EXON_LINUX)
+  audio_close_device();
 #endif
 }
 

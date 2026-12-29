@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <cstring>
 #include <vector>
-#if defined(__ANDROID__)
+#if defined(__ANDROID__) || defined(EXON_LINUX)
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>
 #endif
@@ -74,24 +74,33 @@ static bool create(const Callbacks& req) {
   }
   return resolve("glGenFramebuffers")!=nullptr;
 }
-#elif defined(__ANDROID__)
+#elif defined(__ANDROID__) || defined(EXON_LINUX)
+static EGLenum api=EGL_OPENGL_ES_API;
 static EGLDisplay display=EGL_NO_DISPLAY;
 static EGLContext gl=EGL_NO_CONTEXT;
 static EGLSurface surface=EGL_NO_SURFACE;
 struct Restore {
+  EGLenum saved=eglQueryAPI();
   EGLDisplay d=eglGetCurrentDisplay();
   EGLContext c=eglGetCurrentContext();
   EGLSurface draw=eglGetCurrentSurface(EGL_DRAW),read=eglGetCurrentSurface(EGL_READ);
   ~Restore(){
+    eglBindAPI(saved);
     if(c!=eglGetCurrentContext())eglMakeCurrent(d==EGL_NO_DISPLAY?display:d,draw,read,c);
   }
 };
 static Proc resolve(const char* name){
+#ifdef EXON_LINUX
+  static auto desktop=dlopen("libGL.so.1",RTLD_LOCAL|RTLD_NOW);
+  static auto es=dlopen("libGLESv2.so.2",RTLD_LOCAL|RTLD_NOW);
+  auto lib=api==EGL_OPENGL_API?desktop:es;
+#else
   static auto lib=dlopen("libGLESv3.so",RTLD_LOCAL|RTLD_NOW);
+#endif
   auto ptr=lib?dlsym(lib,name):nullptr;
   return ptr?reinterpret_cast<Proc>(ptr):reinterpret_cast<Proc>(eglGetProcAddress(name));
 }
-static bool bind(){return gl!=EGL_NO_CONTEXT && eglMakeCurrent(display,surface,surface,gl);}
+static bool bind(){return gl!=EGL_NO_CONTEXT && eglBindAPI(api) && eglMakeCurrent(display,surface,surface,gl);}
 static void release(){
   if(gl!=EGL_NO_CONTEXT){
     if(eglGetCurrentContext()==gl)eglMakeCurrent(display,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT);
@@ -100,17 +109,25 @@ static void release(){
   if(surface!=EGL_NO_SURFACE){eglDestroySurface(display,surface);surface=EGL_NO_SURFACE;}
 }
 static bool create(const Callbacks& req){
-  if(req.type!=2 && req.type!=4 && req.type!=5)return false;
+#ifdef EXON_LINUX
+  const bool desktop=req.type==1 || req.type==3;
+#else
+  const bool desktop=false;
+#endif
+  if(!desktop && req.type!=2 && req.type!=4 && req.type!=5)return false;
+  api=desktop?EGL_OPENGL_API:EGL_OPENGL_ES_API;
+  if(!eglBindAPI(api))return false;
   display=eglGetDisplay(EGL_DEFAULT_DISPLAY);
   if(display==EGL_NO_DISPLAY || !eglInitialize(display,nullptr,nullptr))return false;
-  const EGLint attrs[]={EGL_SURFACE_TYPE,EGL_PBUFFER_BIT,EGL_RENDERABLE_TYPE,0x0040,EGL_RED_SIZE,8,EGL_GREEN_SIZE,8,EGL_BLUE_SIZE,8,EGL_NONE};
+  const EGLint attrs[]={EGL_SURFACE_TYPE,EGL_PBUFFER_BIT,EGL_RENDERABLE_TYPE,desktop?EGL_OPENGL_BIT:0x0040,EGL_RED_SIZE,8,EGL_GREEN_SIZE,8,EGL_BLUE_SIZE,8,EGL_NONE};
   EGLConfig cfg;EGLint n=0;
   if(!eglChooseConfig(display,attrs,&cfg,1,&n)||!n)return false;
   const EGLint pbuf[]={EGL_WIDTH,1,EGL_HEIGHT,1,EGL_NONE};
   surface=eglCreatePbufferSurface(display,cfg,pbuf);
   if(surface==EGL_NO_SURFACE)return false;
   const EGLint ctx[]={EGL_CONTEXT_CLIENT_VERSION,3,EGL_NONE};
-  gl=eglCreateContext(display,cfg,EGL_NO_CONTEXT,ctx);
+  const EGLint core[]={0x3098,req.major?int(req.major):3,0x30fb,req.major?int(req.minor):3,0x30fd,1,EGL_NONE};
+  gl=eglCreateContext(display,cfg,EGL_NO_CONTEXT,desktop?(req.type==3?core:nullptr):ctx);
   return bind();
 }
 #else

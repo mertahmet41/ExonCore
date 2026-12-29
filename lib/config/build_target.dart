@@ -6,11 +6,12 @@ import '../theme/exon_theme.dart';
 
 /// Derleme hedefi / flavor sabiti.
 /// Kullaniciya asla "Telefon mu, TV mi, PC mi?" diye sorulmaz; her paket kendi
-/// hedefi icin sabit derlenir (`--dart-define=EXON_TARGET=mobile|tv|windows`).
+/// hedefi icin sabit derlenir (`--dart-define=EXON_TARGET=mobile|tv|windows|linux`).
 enum ExonBuildTarget {
   mobile,
   tv,
   windows,
+  linux,
 }
 
 class BuildTargetConfig {
@@ -54,6 +55,18 @@ class BuildTargetConfig {
           releaseAssetName: 'exoncore-tv.apk',
           displayLabel: 'Android TV / TV Box',
         );
+      case ExonBuildTarget.linux:
+        return BuildTargetConfig(
+          target: ExonBuildTarget.linux,
+          scaleMode: UiScaleMode.desktop,
+          enableTouchVirtualControls: false,
+          dpadPrimaryNavigation: true,
+          releaseAssetName:
+              Platform.isLinux && !File('/etc/debian_version').existsSync()
+                  ? 'exoncore-linux-x64.tar.gz'
+                  : 'exoncore-linux-amd64.deb',
+          displayLabel: 'Linux x86-64',
+        );
       case ExonBuildTarget.windows:
         return const BuildTargetConfig(
           target: ExonBuildTarget.windows,
@@ -73,9 +86,12 @@ class BuildTargetConfig {
         return ExonBuildTarget.mobile;
       case 'tv':
         return ExonBuildTarget.tv;
+      case 'linux':
+        return ExonBuildTarget.linux;
       case 'windows':
         return ExonBuildTarget.windows;
       default:
+        if (Platform.isLinux) return ExonBuildTarget.linux;
         if (Platform.isWindows) return ExonBuildTarget.windows;
         return ExonBuildTarget.mobile;
     }

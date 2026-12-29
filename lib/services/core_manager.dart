@@ -32,6 +32,9 @@ class CoreManager {
 
   String coreDownloadUrlForHost(ExonPlatform platform) {
     final PlatformSpec spec = PlatformCatalog.byPlatform(platform);
+    if (Platform.isLinux) {
+      return '$coreMirrorBaseUrl/linux/x86_64/latest/${spec.coreDownloadPath}.so.zip';
+    }
     if (Platform.isWindows) {
       return '$coreMirrorBaseUrl/windows/x86_64/latest/${spec.coreDownloadPath}.dll.zip';
     }

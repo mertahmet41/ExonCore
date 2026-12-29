@@ -83,6 +83,8 @@ class LibretroFfiService {
         '${File(Platform.resolvedExecutable).parent.path}\\exon_bridge.dll',
         'exon_bridge.dll',
       ] else ...<String>[
+        if (Platform.isLinux)
+          '${File(Platform.resolvedExecutable).parent.path}/lib/libexon_bridge.so',
         'libexon_bridge.so',
       ],
     ];
