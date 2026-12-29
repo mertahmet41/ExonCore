@@ -1,5 +1,32 @@
 #include "exon_bridge.h"
 
+#ifdef EXON_LINUX
+#include <SDL3/SDL.h>
+
+// Test the same device list and button polling used by SdlPads, without USB hardware.
+static bool test_virtual_pad() {
+  if (!SDL_InitSubSystem(SDL_INIT_GAMEPAD)) return false;
+  SDL_VirtualJoystickDesc desc;
+  SDL_INIT_INTERFACE(&desc);
+  desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+  desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
+  desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+  const SDL_JoystickID id = SDL_AttachVirtualJoystick(&desc);
+  SDL_Gamepad* pad = id ? SDL_OpenGamepad(id) : nullptr;
+  bool ok = false;
+  if (pad) {
+    SDL_SetGamepadEventsEnabled(false);
+    SDL_SetJoystickVirtualButton(SDL_GetGamepadJoystick(pad), SDL_GAMEPAD_BUTTON_SOUTH, true);
+    SDL_UpdateGamepads();
+    ok = SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_SOUTH);
+    SDL_CloseGamepad(pad);
+  }
+  if (id) SDL_DetachVirtualJoystick(id);
+  SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
+  return ok;
+}
+#endif
+
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -119,6 +146,13 @@ int main(int argc, char** argv) {
     std::printf("Kullanim: exon_bridge_e2e <work_dir> <core1.dll> [core2.dll ...]\n");
     return 1;
   }
+#ifdef EXON_LINUX
+  if (!test_virtual_pad()) {
+    std::printf("SDL virtual gamepad failure: %s\n", SDL_GetError());
+    return 4;
+  }
+  std::printf("SDL virtual gamepad button OK\n");
+#endif
   const std::string work_dir = argv[1];
   exon_set_directories(work_dir.c_str(), work_dir.c_str());
 
