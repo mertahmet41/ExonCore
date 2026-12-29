@@ -189,8 +189,9 @@ Future<Uri?> _inlineDelivery(BuildContext context, WebGame game) async {
           .invokeMethod<String>('request', game.page.toString());
       if (value == null) return null;
       final uri = Uri.parse(value);
-      if (!RomsGames.delivery(uri))
+      if (!RomsGames.delivery(uri)) {
         throw const FormatException('Geçersiz oyun adresi.');
+      }
       return uri;
     }
     final result = Completer<Uri?>();
