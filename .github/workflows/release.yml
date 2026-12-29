@@ -234,9 +234,9 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           draft: true
-          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v0.2.17' }}
-          name: ExonCore ${{ github.ref_type == 'tag' && github.ref_name || 'v0.2.17' }}
-          body_path: docs/RELEASE_NOTES_v0.2.17.md
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v0.2.18' }}
+          name: ExonCore ${{ github.ref_type == 'tag' && github.ref_name || 'v0.2.18' }}
+          body_path: docs/RELEASE_NOTES_v0.2.18.md
           files: |
             dist/exoncore-windows-setup.exe
             dist/exoncore-mobile.apk

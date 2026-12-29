@@ -30,6 +30,49 @@ const local = GameEntry(
     originalDescription: '',
     downloadUrl: 'https://example.org/cart.nes');
 void main() {
+  test('A shared core does not mix cartridge types for a same-title game', () {
+    final catalog = StoreCatalogService()..seedBuiltInShowcase([local]);
+    for (final slug in ['nintendo', 'nintendo-famicom-disk-system']) {
+      final card = (
+        title: local.title,
+        system: RomsGames.packaged.singleWhere((s) => s.slug == slug),
+        page: Uri.https(RomsGames.host, '/$slug-rom-local-demo/'),
+        cover: null
+      );
+      expect(directStoreSources(card, catalog).isNotEmpty, slug == 'nintendo');
+    }
+  });
+
+  test(
+      'Identical files keep HTTPS alternatives after restart and retry HTML without a new tap',
+      () async {
+    final dir = await Directory.systemTemp.createTemp('exon-mirrors-');
+    addTearDown(() => dir.delete(recursive: true));
+    final paths = await StoragePaths.initialize(customRoot: dir);
+    final hosts = <String>[];
+    final client = MockClient((request) async {
+      hosts.add(request.url.host);
+      return request.url.host == 'first.example'
+          ? http.Response('Missing', 404)
+          : http.Response('<!DOCTYPE html><html></html>', 200,
+              headers: {'content-type': 'application/octet-stream'});
+    });
+    final catalog = StoreCatalogService(paths: paths, httpClient: client);
+    for (final host in ['first.example', 'second.example']) {
+      await catalog.importFromUrl('https://$host/one.nes',
+          forcedPlatform: ExonPlatform.nes);
+    }
+    final reopened = StoreCatalogService(paths: paths, httpClient: client);
+    await reopened.loadPersisted();
+    final game = reopened.allGames.single;
+    expect(game.mirrorUrls, ['https://first.example/one.nes']);
+    final dm = DownloadManager(paths: paths, httpClient: client);
+    await dm.enqueueGame(game);
+    expect(await dm.waitForCompletion(game.id), isNull);
+    expect(hosts, ['second.example', 'first.example']);
+    expect(await File(dm.taskById(game.id)!.targetPath).exists(), isFalse);
+  });
+
   test('Grouped platform filters cover every system and preserve boundaries',
       () {
     final index = RomsIndex((_) async => '');

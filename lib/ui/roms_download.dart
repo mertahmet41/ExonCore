@@ -45,6 +45,28 @@ bool _sameEdition(WebGame game, GameEntry entry) {
       DownloadManager.arcadeFileName(entry.fileName).toLowerCase() == set;
 }
 
+// Several store systems share a core. A file extension can identify a
+// cartridge even when the platform alone cannot (e.g. NES versus FDS).
+bool _sameSystem(WebGame game, GameEntry entry) {
+  final ext = entry.fileName.split('.').last.toLowerCase();
+  final slug = switch (ext) {
+    'nes' => 'nintendo',
+    'fds' => 'nintendo-famicom-disk-system',
+    'sfc' || 'smc' => 'super-nintendo',
+    'gb' => 'gameboy',
+    'gbc' => 'gameboy-color',
+    'gba' => 'gameboy-advance',
+    'md' || 'gen' || 'smd' => 'sega-genesis',
+    'sms' => 'sega-master-system',
+    'gg' => 'game-gear',
+    'sg' => 'sega-sg1000',
+    _ => null,
+  };
+  if (slug != null) return slug == game.system.slug;
+  return RomsGames.packaged.where((s) => s.platform == entry.platform).length ==
+      1;
+}
+
 GameEntry? installedWebGame(WebGame game, StoreCatalogService catalog) {
   final hasSet = DownloadManager.arcadeSetFor(game) != null;
   return catalog.allGames
@@ -54,7 +76,10 @@ GameEntry? installedWebGame(WebGame game, StoreCatalogService catalog) {
           (_sameEdition(game, g) ||
               (!hasSet &&
                   !g.tags.contains('RomsGames') &&
-                  g.title == game.title)))
+                  g.title.trim().toLowerCase() ==
+                      game.title.trim().toLowerCase() &&
+                  (_sameSystem(game, g) ||
+                      g.fileName.toLowerCase().endsWith('.zip')))))
       .firstOrNull;
 }
 
@@ -192,13 +217,13 @@ List<GameEntry> directStoreSources(WebGame game, StoreCatalogService catalog) {
   if (platform == null) return const [];
   final exact = <GameEntry>[];
   final names = <GameEntry>[];
-  final uniqueSystem =
-      RomsGames.packaged.where((s) => s.platform == platform).length == 1;
+
   final title = game.title.trim().toLowerCase();
   for (final g in catalog.allGames) {
     if (g.isInstalled || g.platform != platform) continue;
     final matches = _sameEdition(game, g);
-    if (!matches && (!uniqueSystem || g.title.trim().toLowerCase() != title)) {
+    if (!matches &&
+        (g.title.trim().toLowerCase() != title || !_sameSystem(game, g))) {
       continue;
     }
     if (!g.isDownloadable ||

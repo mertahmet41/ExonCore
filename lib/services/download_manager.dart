@@ -288,6 +288,18 @@ class DownloadManager extends ChangeNotifier {
       title: game.title,
       platform: game.platform,
       url: game.downloadUrl!,
+      mirrors: game.mirrorUrls
+          .where((value) {
+            final url = StoreCatalogService.webUrl(Uri(), value);
+            return url != null &&
+                url.scheme == 'https' &&
+                value != game.downloadUrl &&
+                StoreCatalogService.accepts(
+                    StoreCatalogService.fileForUrl(url), game.platform);
+          })
+          .toSet()
+          .take(8)
+          .toList(),
       targetPath: target,
       expectedSha256: game.expectedSha256,
       extractZip: safeName.toLowerCase().endsWith('.zip') &&
@@ -478,7 +490,7 @@ class DownloadManager extends ChangeNotifier {
       final request = http.Request('GET', url);
       request.headers[HttpHeaders.acceptEncodingHeader] = 'identity';
       request.headers[HttpHeaders.userAgentHeader] =
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ExonCore/0.2.17';
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ExonCore/0.2.18';
       if (_webJobs.containsKey(task.id) && RomsGames.delivery(url)) {
         request.headers[HttpHeaders.refererHeader] =
             _webJobs[task.id]!.game.page.toString();
@@ -778,6 +790,26 @@ class DownloadManager extends ChangeNotifier {
         if (await part.exists()) await part.delete();
       }
       if (!transfer.cancelled) {
+        if (initial.mirrors.isNotEmpty &&
+            (task?.status == DownloadStatus.downloading ||
+                task?.status == DownloadStatus.verifying) &&
+            (e is HttpException ||
+                e is FormatException ||
+                e is http.ClientException ||
+                e is TimeoutException)) {
+          // URL fingerprints prevent a partial response from crossing mirrors.
+          _updateTask(
+              initial.id,
+              (t) => t.copyWith(
+                  url: initial.mirrors.first,
+                  mirrors: initial.mirrors.skip(1).toList(),
+                  status: DownloadStatus.queued,
+                  receivedBytes: 0,
+                  totalBytes: 0,
+                  bytesPerSecond: 0,
+                  clearError: true));
+          return;
+        }
         _updateTask(
           initial.id,
           (DownloadTask t) => t.copyWith(

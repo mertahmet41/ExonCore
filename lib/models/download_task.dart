@@ -24,6 +24,7 @@ class DownloadTask {
     required this.title,
     required this.platform,
     required this.url,
+    this.mirrors = const [],
     required this.targetPath,
     this.expectedSha256,
     this.extractZip = false,
@@ -39,6 +40,7 @@ class DownloadTask {
   final String title;
   final ExonPlatform? platform;
   final String url;
+  final List<String> mirrors;
   final String targetPath;
   final String? expectedSha256;
   final bool extractZip;
@@ -69,6 +71,8 @@ class DownloadTask {
     DownloadItemType? type,
     ExonPlatform? platform,
     String? targetPath,
+    String? url,
+    List<String>? mirrors,
     int? totalBytes,
     int? receivedBytes,
     double? bytesPerSecond,
@@ -81,7 +85,8 @@ class DownloadTask {
       type: type ?? this.type,
       title: title,
       platform: platform ?? this.platform,
-      url: url,
+      url: url ?? this.url,
+      mirrors: mirrors ?? this.mirrors,
       targetPath: targetPath ?? this.targetPath,
       expectedSha256: expectedSha256,
       extractZip: extractZip,

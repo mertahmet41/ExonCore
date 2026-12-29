@@ -191,7 +191,7 @@ class StoreCatalogService extends ChangeNotifier {
 
   static const Map<String, String> _headers = <String, String>{
     'User-Agent':
-        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ExonCore/0.2.17 (ConsoleShell)',
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ExonCore/0.2.18 (ConsoleShell)',
     'Accept': '*/*',
   };
 
@@ -546,6 +546,9 @@ class StoreCatalogService extends ChangeNotifier {
                   .toList(),
               popularity: (m['popularity'] as num?)?.toInt() ?? 70,
               downloadUrl: m['downloadUrl'] as String?,
+              mirrorUrls:
+                  (m['mirrorUrls'] as List?)?.whereType<String>().toList() ??
+                      const [],
               expectedSha256: m['expectedSha256'] as String?,
               coverUrl: hadArchiveTemple ? null : rawCoverUrl,
               heroUrl: m['heroUrl'] as String?,
@@ -703,6 +706,7 @@ class StoreCatalogService extends ChangeNotifier {
           'tags': g.tags,
           'popularity': g.popularity,
           'downloadUrl': g.downloadUrl,
+          if (g.mirrorUrls.isNotEmpty) 'mirrorUrls': g.mirrorUrls,
           'expectedSha256': g.expectedSha256,
           'coverUrl': g.coverUrl,
           'heroUrl': g.heroUrl,
@@ -1326,6 +1330,7 @@ class StoreCatalogService extends ChangeNotifier {
           g.id == id ||
           (g.platform == plat &&
               canonicalTitleKey(g.title) == canonicalTitleKey(title)));
+      List<String> mirrors = const [];
       if (index >= 0) {
         final prev = _games[index];
         if (prev.isInstalled ||
@@ -1334,12 +1339,29 @@ class StoreCatalogService extends ChangeNotifier {
             canonicalTitleKey(prev.title) != canonicalTitleKey(title)) {
           continue;
         }
+        // Retain the other direct URL only for the same file and edition.
+        final sameFile = prev.isDownloadable &&
+            prev.fileName == fileName &&
+            prev.title.trim().toLowerCase() == title.trim().toLowerCase() &&
+            prev.expectedSha256 == item['sha256'] &&
+            url.scheme == 'https' &&
+            prev.downloadUrl!.startsWith('https://');
         if (!prev.hasBrokenSource &&
             (base.host == 'archive.org' ||
                 base.host == 'buildbot.libretro.com' ||
                 (base.host == 'raw.githubusercontent.com' &&
                     base.path.startsWith('/retrobrews/')))) {
+          if (sameFile) {
+            _games[index] = prev.copyWith(
+                mirrorUrls: {...prev.mirrorUrls, dlUrl}.take(8).toList());
+          }
           continue;
+        }
+        if (sameFile) {
+          mirrors = {prev.downloadUrl!, ...prev.mirrorUrls}
+              .where((v) => v != dlUrl)
+              .take(8)
+              .toList();
         }
         id = prev.id;
         _games.removeAt(index);
@@ -1358,6 +1380,7 @@ class StoreCatalogService extends ChangeNotifier {
               'JSON katalog kaynagindan eklendi.',
           developer: (item['developer'] as String?) ?? 'Bilinmiyor',
           downloadUrl: dlUrl.isNotEmpty ? dlUrl : null,
+          mirrorUrls: mirrors,
           expectedSha256: item['sha256'] as String?,
           coverUrl: webUrl(base, item['coverUrl'] ?? item['cover'])?.toString(),
           heroUrl: webUrl(base, item['heroUrl'] ?? item['image'])?.toString(),

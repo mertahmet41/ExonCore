@@ -80,6 +80,7 @@ class GameEntry {
     this.tags = const <String>[],
     this.popularity = 50,
     this.downloadUrl,
+    this.mirrorUrls = const [],
     this.expectedSha256,
     this.coverUrl,
     this.heroUrl,
@@ -101,6 +102,7 @@ class GameEntry {
   final List<String> tags;
   final int popularity;
   final String? downloadUrl;
+  final List<String> mirrorUrls;
   final String? expectedSha256;
   final String? coverUrl;
   final String? heroUrl;
@@ -145,6 +147,7 @@ class GameEntry {
     String? localRomPath,
     bool? isInstalled,
     bool clearLocal = false,
+    List<String>? mirrorUrls,
     GameMediaCache? media,
   }) {
     return GameEntry(
@@ -160,6 +163,7 @@ class GameEntry {
       tags: tags,
       popularity: popularity,
       downloadUrl: downloadUrl,
+      mirrorUrls: mirrorUrls ?? this.mirrorUrls,
       expectedSha256: expectedSha256,
       coverUrl: coverUrl,
       heroUrl: heroUrl,
