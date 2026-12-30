@@ -1,3 +1,4 @@
+import 'package:exoncore/services/download_manager.dart';
 import 'package:exoncore/ui/roms_download.dart';
 import 'package:exoncore/services/store_catalog_service.dart';
 import 'package:exoncore/services/media_metadata_service.dart';
@@ -37,6 +38,26 @@ void main() {
     expect(c.selectedDevice('r2'), isNull);
     expect(c.deviceSlot('TV Box'), 1);
   });
+  test('FBNeo world revisions follow the program metadata', () {
+    const parent = {0x42c814c5, 0x0fd34195};
+    const revision = {0x19c58ece, 0xa91949b7};
+    expect(DownloadManager.arcadeArchiveName('captcomm.zip', revision),
+        'captcommr1.zip');
+    expect(DownloadManager.arcadeArchiveName('captcommr1.zip', parent),
+        'captcomm.zip');
+    expect(
+        DownloadManager.arcadeArchiveName(
+            'captcommr1.zip', {...revision, ...parent}),
+        'captcomm.zip');
+    expect(
+        DownloadManager.arcadeArchiveName(
+            'The Punisher (World 930422).zip', {}),
+        'punisher.zip');
+    expect(
+        DownloadManager.arcadeFileName('Captain Commando (World 911014).zip'),
+        'captcommr1.zip');
+  });
+
   test('Only known broken World releases use replacement pages', () {
     for (final e in [
       ('captcomm.zip', 7529, 'captain-commando-world-911014'),
@@ -66,9 +87,9 @@ void main() {
           genre: 'Arcade',
           year: 1991,
           sizeBytes: 0,
-          fileName: e.$1,
+          fileName: e.$1 == 'captcomm.zip' ? 'captcommr1.zip' : e.$1,
           originalDescription: '',
-          downloadUrl: 'https://example.org/library/${e.$1}');
+          downloadUrl: 'https://example.org/library/1234');
       catalog.seedBuiltInShowcase([direct]);
       expect(directStoreSources(web, catalog).single.id, direct.id);
       final installed = StoreCatalogService()

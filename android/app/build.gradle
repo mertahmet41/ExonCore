@@ -44,8 +44,8 @@ android {
         applicationId = "dev.exoncore.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = 29
-        versionName = "0.2.18"
+        versionCode = 30
+        versionName = "0.2.19"
     }
 
     signingConfigs {

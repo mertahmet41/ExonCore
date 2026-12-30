@@ -169,6 +169,8 @@ class DownloadManager extends ChangeNotifier {
   // FBNeo identifies a specific edition by its short ZIP name.
   static String? arcadeSetFor(WebGame game) => const {
         '/capcom-play-system-rom-captain-commando-world-911014/':
+            'captcommr1.zip',
+        '/capcom-play-system-rom-captain-commando-world-911202/':
             'captcomm.zip',
         '/capcom-play-system-rom-captain-commando-us-910928/': 'captcommu.zip',
         '/capcom-play-system-rom-the-punisher-world-930422/': 'punisher.zip',
@@ -242,7 +244,8 @@ class DownloadManager extends ChangeNotifier {
   static String arcadeFileName(String name) =>
       const {
         'the punisher (world 930422).zip': 'punisher.zip',
-        'captain commando (world 911014).zip': 'captcomm.zip',
+        'captain commando (world 911014).zip': 'captcommr1.zip',
+        'captain commando (world 911202).zip': 'captcomm.zip',
         'cadillacs and dinosaurs (world 930201).zip': 'dino.zip',
         'knights of the round (world 911127).zip': 'knights.zip',
         'warriors of fate (world 921002).zip': 'wof.zip',
@@ -290,12 +293,8 @@ class DownloadManager extends ChangeNotifier {
       url: game.downloadUrl!,
       mirrors: game.mirrorUrls
           .where((value) {
-            final url = StoreCatalogService.webUrl(Uri(), value);
-            return url != null &&
-                url.scheme == 'https' &&
-                value != game.downloadUrl &&
-                StoreCatalogService.accepts(
-                    StoreCatalogService.fileForUrl(url), game.platform);
+            return value != game.downloadUrl &&
+                StoreCatalogService.isDirectSource(game, value);
           })
           .toSet()
           .take(8)
@@ -490,7 +489,7 @@ class DownloadManager extends ChangeNotifier {
       final request = http.Request('GET', url);
       request.headers[HttpHeaders.acceptEncodingHeader] = 'identity';
       request.headers[HttpHeaders.userAgentHeader] =
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ExonCore/0.2.18';
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ExonCore/0.2.19';
       if (_webJobs.containsKey(task.id) && RomsGames.delivery(url)) {
         request.headers[HttpHeaders.refererHeader] =
             _webJobs[task.id]!.game.page.toString();
@@ -1037,6 +1036,24 @@ class DownloadManager extends ChangeNotifier {
     }
   }
 
+  // FBNeo d_cps1.cpp: World 911202 is the parent and 911014 is r1.
+  // Old exports can use the same filename. Match both program CRCs and
+  // preserve the parent name when the archive contains both editions.
+  static String arcadeArchiveName(String name, Set<int> checksums) {
+    final suggested = arcadeFileName(name);
+    if (!const {'captcomm.zip', 'captcommr1.zip'}
+        .contains(suggested.toLowerCase())) {
+      return suggested;
+    }
+    if (checksums.containsAll(const [0x42c814c5, 0x0fd34195])) {
+      return 'captcomm.zip';
+    }
+    if (checksums.containsAll(const [0x19c58ece, 0xa91949b7])) {
+      return 'captcommr1.zip';
+    }
+    return suggested;
+  }
+
   Future<_ZipInspectionResult> _inspectAndPlaceRomZip(
     File partFile,
     File initialTarget,
@@ -1044,9 +1061,19 @@ class DownloadManager extends ChangeNotifier {
   ) async {
     String? extracted;
     ExonPlatform? platform;
+    var storedName = p.basename(initialTarget.path);
     final inputStream = InputFileStream(partFile.path);
     try {
       final Archive archive = ZipDecoder().decodeBuffer(inputStream);
+      if (initialPlatform == ExonPlatform.arcade) {
+        storedName = arcadeArchiveName(
+            storedName,
+            archive.files
+                .where((e) => e.isFile)
+                .map((e) => e.crc32)
+                .whereType<int>()
+                .toSet());
+      }
 
       if (archive.files.any((entry) =>
           entry.isFile &&
@@ -1170,10 +1197,22 @@ class DownloadManager extends ChangeNotifier {
     // Gercek Arcade/FBNeo romseti: ZIP acilmadan, orijinal dosya adiyla saklanir.
     final Directory arcadeDir = _paths.romsDirFor(initialPlatform);
     await arcadeDir.create(recursive: true);
-    final File dest =
-        File(p.join(arcadeDir.path, p.basename(initialTarget.path)));
-    if (await dest.exists()) await dest.delete();
-    await partFile.rename(dest.path);
+    final dest = File(p.join(arcadeDir.path, storedName));
+    File? backup;
+    if (await dest.exists()) {
+      if (!await _isWebPage(dest)) {
+        throw FormatException('Dosya zaten mevcut: $storedName');
+      }
+      backup = await dest.rename(
+          '${dest.path}.${DateTime.now().microsecondsSinceEpoch}.invalid');
+    }
+    try {
+      await partFile.rename(dest.path);
+    } catch (_) {
+      if (backup != null && !await dest.exists())
+        await backup.rename(dest.path);
+      rethrow;
+    }
     return _ZipInspectionResult(
       resolvedPath: dest.path,
       resolvedPlatform: initialPlatform,

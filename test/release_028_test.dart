@@ -25,7 +25,7 @@ void main() {
     }
   });
   for (final pair in {
-    'captain-commando-world-911014': 'captcomm.zip',
+    'captain-commando-world-911014': 'captcommr1.zip',
     'the-punisher-world-930422': 'punisher.zip'
   }.entries) {
     testWidgets(

@@ -191,7 +191,7 @@ class StoreCatalogService extends ChangeNotifier {
 
   static const Map<String, String> _headers = <String, String>{
     'User-Agent':
-        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ExonCore/0.2.18 (ConsoleShell)',
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ExonCore/0.2.19 (ConsoleShell)',
     'Accept': '*/*',
   };
 
@@ -407,13 +407,33 @@ class StoreCatalogService extends ChangeNotifier {
   }
 
   static String fileForUrl(Uri uri) {
-    for (final key in ['filename', 'file', 'download', 'name']) {
+    for (final key in ['filename', 'file', 'download', 'name', 'attach']) {
       final value = uri.queryParameters[key];
       if (value != null && validName(value) && p.extension(value).isNotEmpty) {
         return value;
       }
     }
     return uri.pathSegments.isEmpty ? '' : uri.pathSegments.last;
+  }
+
+  static bool isDirectSource(GameEntry game, String value) {
+    final uri = webUrl(Uri(), value);
+    if (uri == null ||
+        uri.scheme != 'https' ||
+        !accepts(game.fileName, game.platform)) return false;
+    final name = fileForUrl(uri);
+    if (accepts(name, game.platform)) return true;
+    // Extensionless HTTPS endpoints can be used with independently checked
+    // catalog files. Do not treat arbitrary game detail pages as files.
+    if (name.isEmpty ||
+        p.posix.extension(name).isNotEmpty ||
+        uri.host == RomsGames.host ||
+        uri.host == 'romsgames.net') {
+      return false;
+    }
+    return RegExp(r'^[0-9a-fA-F]{64}$').hasMatch(game.expectedSha256 ?? '') ||
+        const {'.zip', '.nes'}
+            .contains(p.extension(game.fileName).toLowerCase());
   }
 
   void _deduplicateGames() {

@@ -48,7 +48,8 @@ void main() {
     expect(tr.online, equals('Çevrimiçi'));
 
     expect(
-      StoreCatalogService.decodeHtmlEntities('Cadillacs &amp; Dinosaurs &#39;93'),
+      StoreCatalogService.decodeHtmlEntities(
+          'Cadillacs &amp; Dinosaurs &#39;93'),
       equals("Cadillacs & Dinosaurs '93"),
     );
   });
@@ -72,7 +73,8 @@ void main() {
     );
 
     expect(
-      StoreCatalogService.canonicalTitleKey('Cadillacs &amp; Dinosaurs Mustafa'),
+      StoreCatalogService.canonicalTitleKey(
+          'Cadillacs &amp; Dinosaurs Mustafa'),
       equals(
         StoreCatalogService.canonicalTitleKey('Cadillacs and Dinosaurs'),
       ),
@@ -100,7 +102,8 @@ void main() {
     );
   });
 
-  test('FbneoParentResolver detects missing parent/BIOS zips and passes when present',
+  test(
+      'FbneoParentResolver detects missing parent/BIOS zips and passes when present',
       () async {
     final Directory tmp =
         await Directory.systemTemp.createTemp('exon_fbneo_test_');
@@ -118,6 +121,14 @@ void main() {
       );
       expect(missing.isReady, isFalse);
       expect(missing.missingRequiredFiles, contains('captcomm.zip'));
+
+      await File(p.join(romsDir.path, 'captcomm.zip'))
+          .writeAsString('<!DOCTYPE html>');
+      expect(
+          (await FbneoParentResolver.inspect(
+                  romPath: cloneRom.path, systemDir: sysDir))
+              .isReady,
+          isFalse);
 
       // Parent zip eklendiginde dogrulama gecmeli
       File(p.join(romsDir.path, 'captcomm.zip'))

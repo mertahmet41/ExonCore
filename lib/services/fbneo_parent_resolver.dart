@@ -44,6 +44,21 @@ abstract final class FbneoParentResolver {
     'avsp': <String>['qsound_hle.zip'],
   };
 
+  // Some old downloads kept an HTML verification page under a ZIP name.
+  static Future<bool> _hasZip(Directory dir, String name) async {
+    try {
+      final file = File(p.join(dir.path, name));
+      if (!await file.exists()) return false;
+      final head = await file.openRead(0, 4).expand((b) => b).toList();
+      return head.length == 4 &&
+          head[0] == 0x50 &&
+          head[1] == 0x4b &&
+          ((head[2] == 3 && head[3] == 4) || (head[2] == 5 && head[3] == 6));
+    } on FileSystemException {
+      return false;
+    }
+  }
+
   /// Verilen arcade `.zip` romset'i icin ayni klasorde veya `/cores/system/`
   /// dizininde olmasi gereken parent/BIOS dosyalarini kontrol eder.
   static Future<FbneoDependencyCheck> inspect({
@@ -67,13 +82,12 @@ abstract final class FbneoParentResolver {
             isClone = true;
             parentFile = req;
           }
-          final bool inRomDir = await File(p.join(romDir.path, req)).exists();
-          final bool inSysDir =
-              await File(p.join(systemDir.path, req)).exists();
+          final bool inRomDir = await _hasZip(romDir, req);
+          final bool inSysDir = await _hasZip(systemDir, req);
           // qsound_hle.zip yerine qsound.zip varsa da kabul et
           final bool qsoundAlt = req == 'qsound_hle.zip' &&
-              (await File(p.join(romDir.path, 'qsound.zip')).exists() ||
-                  await File(p.join(systemDir.path, 'qsound.zip')).exists());
+              (await _hasZip(romDir, 'qsound.zip') ||
+                  await _hasZip(systemDir, 'qsound.zip'));
           if (!inRomDir && !inSysDir && !qsoundAlt) {
             missing.add(req);
           }

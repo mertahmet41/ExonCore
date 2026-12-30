@@ -231,13 +231,7 @@ List<GameEntry> directStoreSources(WebGame game, StoreCatalogService catalog) {
         !StoreCatalogService.accepts(g.fileName, platform)) {
       continue;
     }
-    final uri = StoreCatalogService.webUrl(Uri(), g.downloadUrl);
-    if (uri == null ||
-        uri.scheme != 'https' ||
-        !StoreCatalogService.accepts(
-            StoreCatalogService.fileForUrl(uri), platform)) {
-      continue;
-    }
+    if (!StoreCatalogService.isDirectSource(g, g.downloadUrl!)) continue;
     (matches ? exact : names).add(g);
   }
   // Never substitute a different edition when the exact one is available.

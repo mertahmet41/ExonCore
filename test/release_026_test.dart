@@ -34,7 +34,7 @@ void main() {
     final task = await d.enqueueWeb(game, uri, c);
     final path = await d.waitForCompletion(task.id);
     expect(path, isNotNull, reason: d.queue.single.errorMessage);
-    expect(path, endsWith('captcomm.zip'));
+    expect(path, endsWith('captcommr1.zip'));
     expect(await File(path!).exists(), true);
   });
 
